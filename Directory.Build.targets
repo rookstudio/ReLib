@@ -1,0 +1,28 @@
+<Project>
+
+  <!-- CS1591 (missing XML docs) is an error for packable (library) projects — the shipped public
+       API must be documented. Test and sample projects set IsPackable=false in their csproj, which
+       is evaluated before this file, so they re-suppress it here. -->
+  <PropertyGroup>
+    <NoWarn Condition="'$(IsPackable)' == 'false'">$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- Common NuGet package metadata for every packable (library) project. PackageId defaults to
+       the project name (e.g. ReLib, ReLib.Engine.Abstractions). Override PackageDescription per
+       project in its csproj if a specific description is wanted. -->
+  <PropertyGroup Condition="'$(IsPackable)' != 'false'">
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>minecraft;launcher;forge;neoforge;fabric;quilt;liteloader</PackageTags>
+    <Authors>Hoxiee</Authors>
+    <RepositoryType>git</RepositoryType>
+    <!-- TODO: point at the real repository once a remote is configured. -->
+    <RepositoryUrl>https://github.com/ReLauncherMC/ReLib</RepositoryUrl>
+    <PackageDescription>ReLib — a .NET library for resolving, installing, and launching Minecraft Java Edition with support for every major mod loader.</PackageDescription>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsPackable)' != 'false'">
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

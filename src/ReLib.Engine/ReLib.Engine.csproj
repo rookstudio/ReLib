@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>ReLib.Engine</AssemblyName>
+    <RootNamespace>ReLib.Engine</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ReLib.Engine.Abstractions\ReLib.Engine.Abstractions.csproj" />
+    <ProjectReference Include="..\ReLib.Meta.Abstractions\ReLib.Meta.Abstractions.csproj" />
+    <ProjectReference Include="..\ReLib.Auth.Abstractions\ReLib.Auth.Abstractions.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+</Project>

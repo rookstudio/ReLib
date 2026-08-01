@@ -1,0 +1,21 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ReLib/ReLib.csproj" />
+    <Project Path="src/ReLib.Engine.Abstractions/ReLib.Engine.Abstractions.csproj" />
+    <Project Path="src/ReLib.Engine/ReLib.Engine.csproj" />
+    <Project Path="src/ReLib.Meta.Abstractions/ReLib.Meta.Abstractions.csproj" />
+    <Project Path="src/ReLib.Meta.Resolution/ReLib.Meta.Resolution.csproj" />
+    <Project Path="src/ReLib.Auth.Abstractions/ReLib.Auth.Abstractions.csproj" />
+    <Project Path="src/ReLib.Auth.Offline/ReLib.Auth.Offline.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ReLib.ApprovalTests/ReLib.ApprovalTests.csproj" />
+    <Project Path="tests/ReLib.Tests/ReLib.Tests.csproj" />
+    <Project Path="tests/ReLib.TestKit/ReLib.TestKit.csproj" />
+    <Project Path="tests/ReLib.Auth.Abstractions.Tests/ReLib.Auth.Abstractions.Tests.csproj" />
+    <Project Path="tests/ReLib.Auth.Offline.Tests/ReLib.Auth.Offline.Tests.csproj" />
+    <Project Path="tests/ReLib.Engine.Tests/ReLib.Engine.Tests.csproj" />
+    <Project Path="tests/ReLib.Meta.Abstractions.Tests/ReLib.Meta.Abstractions.Tests.csproj" />
+    <Project Path="tests/ReLib.Meta.Resolution.Tests/ReLib.Meta.Resolution.Tests.csproj" />
+  </Folder>
+</Solution>

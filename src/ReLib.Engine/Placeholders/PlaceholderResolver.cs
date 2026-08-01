@@ -1,0 +1,144 @@
+using ReLib.Engine.Abstractions.Placeholders;
+using System.Text.RegularExpressions;
+
+namespace ReLib.Engine.Placeholders;
+
+/// <summary>Resolves ${placeholders} in argument strings.
+///
+/// Resolution order:
+///   <c>extraPlaceholders</c> (caller-supplied overrides)
+///   → canonical name → <see cref="PlaceholderContext"/> property
+///   → alias → canonical name → <see cref="PlaceholderContext"/> property
+///   → left as-is (unresolved)</summary>
+public sealed class PlaceholderResolver
+{
+    private static readonly Regex PlaceholderPattern = new(
+        @"\$\{(?<name>[a-zA-Z_]+)\}",
+        RegexOptions.Compiled);
+
+    /// <summary>Canonical placeholder names and how to read them from context.</summary>
+    private static readonly Dictionary<string, Func<PlaceholderContext, string?>> Canonical = new(StringComparer.Ordinal)
+    {
+        ["auth_player_name"] = static ctx => ctx.Player.Name,
+        ["auth_uuid"] = static ctx => ctx.Player.Uuid,
+        ["auth_access_token"] = static ctx => ctx.Player.AccessToken,
+        ["auth_session"] = static ctx => ctx.Player.AccessToken != null ? $"token:{ctx.Player.AccessToken}:{ctx.Player.Uuid}" : null,
+        ["user_type"] = static ctx => ctx.Player.UserType,
+        ["user_properties"] = static ctx => ctx.Player.UserProperties,
+        ["version_name"] = static ctx => ctx.Version.Name,
+        ["version_type"] = static ctx => ctx.Version.Type,
+        ["game_directory"] = static ctx => ctx.GamePaths.GameDirectory,
+        ["assets_root"] = static ctx => ctx.GamePaths.AssetsRoot,
+        ["assets_index_name"] = static ctx => ctx.GamePaths.AssetsIndexName,
+        ["launcher_name"] = static ctx => ctx.Launcher.Name,
+        ["launcher_version"] = static ctx => ctx.Launcher.Version,
+        ["natives_directory"] = static ctx => ctx.GamePaths.NativesDirectory,
+        ["classpath"] = static ctx => ctx.GamePaths.Classpath,
+        ["classpath_separator"] = static ctx => ctx.GamePaths.ClasspathSeparator,
+        ["library_directory"] = static ctx => ctx.GamePaths.LibraryDirectory ?? ctx.GamePaths.GameDirectory,
+        ["client_jar_path"] = static ctx => ctx.GamePaths.ClientJarPath,
+        ["module_path"] = static ctx => ctx.GamePaths.ModulePath,
+        ["forge_installer_path"] = static ctx => ctx.Runtime.ForgeInstallerPath,
+        ["profile_id"] = static ctx => ctx.Version.ProfileId,
+    };
+
+    /// <summary>Sensible defaults for placeholders that MUST always resolve.
+    /// When the <see cref="PlaceholderContext"/> returns null for one of these,
+    /// the default is used instead of leaking the literal <c>${name}</c> string.
+    ///
+    /// Placeholders <em>not</em> listed here (e.g. <c>classpath</c>, <c>module_path</c>)
+    /// are intentionally late-bound — they stay unresolved until a tier strategy replaces
+    /// them, so omitting them from this dictionary keeps the existing passthrough behaviour.</summary>
+    private static readonly Dictionary<string, string> DefaultValues = new(StringComparer.Ordinal)
+    {
+        ["user_properties"] = "{}",
+        ["version_type"] = "release",
+        ["classpath_separator"] = Path.PathSeparator.ToString(),
+    };
+
+    /// <summary>Default alias → canonical-name map. Metadata sources that use different
+    /// placeholder names for the same value add their aliases here. Merged with (but not
+    /// overridden by) <c>aliasOverrides</c> passed to the constructor.</summary>
+    private static readonly Dictionary<string, string> DefaultAliases = new(StringComparer.Ordinal)
+    {
+        ["auth_player_uuid"] = "auth_uuid",
+        ["auth_xuid"] = "auth_uuid",
+    };
+
+    private readonly IReadOnlyDictionary<string, string>? _extraPlaceholders;
+    private readonly IReadOnlyDictionary<string, string>? _aliasOverrides;
+
+    /// <param name="extraPlaceholders">Additional placeholder mappings merged into defaults.
+    /// Takes precedence over built-in canonical names. Use for metadata-source-specific
+    /// placeholders (e.g. <c>profile_id</c>).</param>
+    /// <param name="aliasOverrides">Alias → canonical-name overrides. When a metadata source
+    /// uses non-standard placeholder names, map them to canonical names here instead of
+    /// adding them to the built-in alias table.</param>
+    public PlaceholderResolver(
+        IReadOnlyDictionary<string, string>? extraPlaceholders = null,
+        IReadOnlyDictionary<string, string>? aliasOverrides = null)
+    {
+        _extraPlaceholders = extraPlaceholders;
+        _aliasOverrides = aliasOverrides;
+    }
+
+    /// <summary>Resolve placeholders in a single argument string.</summary>
+    public string Resolve(string argument, PlaceholderContext context)
+    {
+        if (context == null)
+            throw new ArgumentNullException(nameof(context));
+
+        return PlaceholderPattern.Replace(argument, match =>
+        {
+            var name = match.Groups["name"].Value;
+
+            // 1. Extra placeholders (highest priority — caller-supplied)
+            if (_extraPlaceholders?.TryGetValue(name, out var extra) == true)
+                return extra;
+
+            // 2. Canonical name → context property
+            if (Canonical.TryGetValue(name, out var accessor))
+                return accessor(context) ?? DefaultValues.GetValueOrDefault(name) ?? match.Value;
+
+            // 3. Alias → canonical name (defaults merged with overrides)
+            var resolved = ResolveAlias(name);
+            if (resolved != null)
+                return resolved(context) ?? DefaultValues.GetValueOrDefault(name) ?? match.Value;
+
+            return match.Value;
+        });
+    }
+
+    /// <summary>Resolve placeholders across a list of argument strings.</summary>
+    public IReadOnlyList<string> ResolveAll(IEnumerable<string> arguments, PlaceholderContext context)
+    {
+        if (context == null)
+            throw new ArgumentNullException(nameof(context));
+
+        return arguments?.Select(arg => Resolve(arg, context)).ToList().AsReadOnly()
+               ?? throw new ArgumentNullException(nameof(arguments));
+    }
+
+    /// <summary>Resolve placeholders in a legacy single-string argument block.</summary>
+    public string ResolveLegacy(string legacyArgs, PlaceholderContext context)
+    {
+        if (context == null)
+            throw new ArgumentNullException(nameof(context));
+        if (legacyArgs == null)
+            throw new ArgumentNullException(nameof(legacyArgs));
+
+        return Resolve(legacyArgs, context);
+    }
+
+    private Func<PlaceholderContext, string?>? ResolveAlias(string name)
+    {
+        // Check overrides first (caller-supplied aliases take precedence)
+        if (_aliasOverrides?.TryGetValue(name, out var overridden) == true)
+            return Canonical.GetValueOrDefault(overridden);
+
+        // Fall back to built-in aliases
+        return DefaultAliases.TryGetValue(name, out var canonical)
+            ? Canonical.GetValueOrDefault(canonical)
+            : null;
+    }
+}

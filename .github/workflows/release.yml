@@ -1,0 +1,13 @@
+name: Release
+
+on:
+  push:
+    tags: [v*]
+
+jobs:
+  release:
+    uses: ReLauncherMC/.github/.github/workflows/release.yml@main
+    with:
+      slnx: ReLib.slnx
+    secrets:
+      NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}

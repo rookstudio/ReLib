@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>ReLib.Auth.Abstractions</AssemblyName>
+    <RootNamespace>ReLib.Auth.Abstractions</RootNamespace>
+  </PropertyGroup>
+</Project>

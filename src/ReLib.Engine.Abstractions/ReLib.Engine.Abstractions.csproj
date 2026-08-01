@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>ReLib.Engine.Abstractions</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ReLib.Meta.Abstractions\ReLib.Meta.Abstractions.csproj" />
+    <ProjectReference Include="..\ReLib.Auth.Abstractions\ReLib.Auth.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

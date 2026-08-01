@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>ReLib.TestKit</AssemblyName>
+    <RootNamespace>ReLib.TestKit</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ReLib.Meta.Abstractions\ReLib.Meta.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

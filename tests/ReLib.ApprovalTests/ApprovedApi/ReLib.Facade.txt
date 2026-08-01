@@ -1,0 +1,97 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib
+{
+    public sealed class AuthConfig : System.IEquatable<ReLib.AuthConfig>
+    {
+        public AuthConfig() { }
+        public ReLib.Auth.Abstractions.IAuthenticator? Authenticator { get; init; }
+        public ReLib.Auth.Abstractions.AuthSession? Session { get; init; }
+    }
+    public sealed class InstallConfig : System.IEquatable<ReLib.InstallConfig>
+    {
+        public InstallConfig() { }
+        public int AssetDownloadConcurrency { get; init; }
+        public int DownloadRetryCount { get; init; }
+        public int MaxConcurrentDownloads { get; init; }
+        public int MaxConcurrentTasks { get; init; }
+    }
+    public sealed class JavaConfig : System.IEquatable<ReLib.JavaConfig>
+    {
+        public JavaConfig() { }
+        public ReLib.Engine.Abstractions.Java.IJavaRuntimeLocator? Locator { get; init; }
+        public ReLib.Engine.Abstractions.Java.IJavaRuntimeSource? RuntimeSource { get; init; }
+    }
+    public sealed class LaunchConfig : System.IEquatable<ReLib.LaunchConfig>
+    {
+        public LaunchConfig() { }
+        public ReLib.MemoryConfig Memory { get; init; }
+        public string? PostExitCommand { get; init; }
+        public string? PreLaunchCommand { get; init; }
+        public ReLib.Engine.Abstractions.Process.IProcessLauncher? ProcessLauncher { get; init; }
+        public ReLib.ServerConfig Server { get; init; }
+        public ReLib.Engine.Abstractions.Process.IShellCommandRunner? ShellCommandRunner { get; init; }
+        public ReLib.Engine.Abstractions.Launch.ILaunchTierStrategies? TierStrategies { get; init; }
+        public ReLib.WindowConfig Window { get; init; }
+    }
+    public sealed class MemoryConfig : System.IEquatable<ReLib.MemoryConfig>
+    {
+        public MemoryConfig() { }
+        public string? Initial { get; init; }
+        public string? Maximum { get; init; }
+    }
+    public sealed class MetaConfig : System.IEquatable<ReLib.MetaConfig>
+    {
+        public MetaConfig() { }
+        public string? CacheDirectory { get; init; }
+        public ReLib.Meta.Abstractions.Sourcing.IMetaSource? Source { get; init; }
+    }
+    public sealed class NetworkConfig : System.IEquatable<ReLib.NetworkConfig>
+    {
+        public NetworkConfig() { }
+        public System.Net.Http.HttpClient? HttpClient { get; init; }
+        public System.TimeSpan HttpTimeout { get; init; }
+    }
+    public sealed class ReLibClient : System.IDisposable
+    {
+        public string BuildCommandLine(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, ReLib.Engine.Abstractions.Placeholders.PlaceholderContext context) { }
+        public System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Placeholders.PlaceholderContext> BuildContextAsync(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, ReLib.Auth.Abstractions.AuthSession session, string version, System.Threading.CancellationToken ct = default) { }
+        public void Dispose() { }
+        public System.Threading.Tasks.Task<ReLib.Meta.Abstractions.Profiles.LaunchProfile> InstallAsync(System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Sourcing.MetaComponentRef> roots, System.IProgress<ReLib.Engine.Abstractions.Install.FileProgress>? fileProgress = null, System.IProgress<ReLib.Engine.Abstractions.Install.ByteProgress>? byteProgress = null, ReLib.Meta.Abstractions.Evaluation.EvaluationContext? ctx = null, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Meta.Abstractions.Profiles.LaunchProfile> InstallAsync(string uid, string version, System.IProgress<ReLib.Engine.Abstractions.Install.FileProgress>? fileProgress = null, System.IProgress<ReLib.Engine.Abstractions.Install.ByteProgress>? byteProgress = null, ReLib.Meta.Abstractions.Evaluation.EvaluationContext? ctx = null, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Process.ProcessResult> LaunchAsync(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, ReLib.Engine.Abstractions.Placeholders.PlaceholderContext context, System.Threading.CancellationToken ct = default, bool waitForExit = true) { }
+        public System.Threading.Tasks.Task<ReLib.Meta.Abstractions.Profiles.LaunchProfile> ResolveAsync(System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Sourcing.MetaComponentRef> roots, ReLib.Meta.Abstractions.Evaluation.EvaluationContext? ctx = null, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Meta.Abstractions.Profiles.LaunchProfile> ResolveAsync(string uid, string version, ReLib.Meta.Abstractions.Evaluation.EvaluationContext? ctx = null, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Auth.Abstractions.AuthSession> ResolveSessionAsync(System.Threading.CancellationToken ct = default) { }
+        public static ReLib.Meta.Abstractions.Evaluation.EvaluationContext CreateDefaultEvaluationContext() { }
+    }
+    public static class ReLibClientFactory
+    {
+        public static ReLib.ReLibClient Create(ReLib.ReLibConfig config) { }
+    }
+    public sealed class ReLibConfig : System.IEquatable<ReLib.ReLibConfig>
+    {
+        public ReLibConfig() { }
+        public ReLib.AuthConfig Auth { get; init; }
+        public ReLib.InstallConfig Install { get; init; }
+        public ReLib.JavaConfig Java { get; init; }
+        public ReLib.LaunchConfig Launch { get; init; }
+        public Microsoft.Extensions.Logging.ILoggerFactory? LoggerFactory { get; init; }
+        public ReLib.MetaConfig Meta { get; init; }
+        public ReLib.NetworkConfig Network { get; init; }
+        public ReLib.Meta.Abstractions.Profiles.PathsConfig Paths { get; init; }
+    }
+    public sealed class ServerConfig : System.IEquatable<ReLib.ServerConfig>
+    {
+        public ServerConfig() { }
+        public string? Address { get; init; }
+        public ushort? Port { get; init; }
+    }
+    public sealed class WindowConfig : System.IEquatable<ReLib.WindowConfig>
+    {
+        public WindowConfig() { }
+        public bool? Fullscreen { get; init; }
+        public int? Height { get; init; }
+        public int? Width { get; init; }
+    }
+}

@@ -1,0 +1,13 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  ci:
+    uses: ReLauncherMC/.github/.github/workflows/ci.yml@main
+    with:
+      slnx: ReLib.slnx

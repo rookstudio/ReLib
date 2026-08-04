@@ -7,6 +7,7 @@
     <Project Path="src/ReLib.Meta.Resolution/ReLib.Meta.Resolution.csproj" />
     <Project Path="src/ReLib.Auth.Abstractions/ReLib.Auth.Abstractions.csproj" />
     <Project Path="src/ReLib.Auth.Offline/ReLib.Auth.Offline.csproj" />
+    <Project Path="src/ReLib.Content/ReLib.Content.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ReLib.ApprovalTests/ReLib.ApprovalTests.csproj" />
@@ -17,5 +18,6 @@
     <Project Path="tests/ReLib.Engine.Tests/ReLib.Engine.Tests.csproj" />
     <Project Path="tests/ReLib.Meta.Abstractions.Tests/ReLib.Meta.Abstractions.Tests.csproj" />
     <Project Path="tests/ReLib.Meta.Resolution.Tests/ReLib.Meta.Resolution.Tests.csproj" />
+    <Project Path="tests/ReLib.Content.Tests/ReLib.Content.Tests.csproj" />
   </Folder>
 </Solution>

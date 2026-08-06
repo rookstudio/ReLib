@@ -85,7 +85,7 @@ public class TestKitTests
     }
 
     [Fact]
-    public void InMemoryMetaSource_Add_GetComponent_ReturnsComponent()
+    public async Task InMemoryMetaSource_Add_GetComponent_ReturnsComponent()
     {
         var source = new InMemoryMetaSource();
         var component = new MetaComponentBuilder()
@@ -95,30 +95,30 @@ public class TestKitTests
 
         source.Add(component);
 
-        var result = source.GetComponentAsync("net.minecraft", "1.20.4").Result;
+        var result = await source.GetComponentAsync("net.minecraft", "1.20.4");
         result.Should().NotBeNull();
         result!.Uid.Should().Be("net.minecraft");
         result.Version.Should().Be("1.20.4");
     }
 
     [Fact]
-    public void InMemoryMetaSource_Missing_ReturnsNull()
+    public async Task InMemoryMetaSource_Missing_ReturnsNull()
     {
         var source = new InMemoryMetaSource();
 
-        var result = source.GetComponentAsync("nonexistent", "1.0").Result;
+        var result = await source.GetComponentAsync("nonexistent", "1.0");
 
         result.Should().BeNull();
     }
 
     [Fact]
-    public void InMemoryMetaSource_GetIndex_ReturnsAll()
+    public async Task InMemoryMetaSource_GetIndex_ReturnsAll()
     {
         var source = new InMemoryMetaSource();
         source.Add(new MetaComponentBuilder().WithUid("a").WithVersion("1").Build());
         source.Add(new MetaComponentBuilder().WithUid("b").WithVersion("2").Build());
 
-        var index = source.GetIndexAsync().Result;
+        var index = await source.GetIndexAsync();
 
         index.Should().HaveCount(2);
         index.Should().Contain(r => r.Uid == "a" && r.Version == "1");

@@ -29,48 +29,106 @@ public sealed partial class GameFileExtractor
         Directory.CreateDirectory(indexesDir);
         Directory.CreateDirectory(objectsDir);
 
-        // Download the asset index JSON
+        // Ensure the asset index JSON is on disk before parsing the object list from it.
+        // The index must be parsed to enumerate the individual asset objects, so it is
+        // downloaded here (it is small, ~hundreds of KB) rather than queued through the
+        // installer pipeline.
         var indexPath = Path.Combine(indexesDir, $"{assetIndex.Id}.json");
-        var indexEntry = new GameFileEntry
-        {
-            Name = $"asset-index/{assetIndex.Id}",
-            Path = indexPath,
-            Url = assetIndex.Url,
-            Hash = assetIndex.Sha1,
-            Size = assetIndex.Size,
-        };
+        if (!await IsIndexCurrentAsync(indexPath, assetIndex.Sha1, ct).ConfigureAwait(false))
+            await DownloadIndexAsync(indexPath, assetIndex.Url, assetIndex.Sha1, http, ct).ConfigureAwait(false);
 
-        var entries = new List<GameFileEntry> { indexEntry };
+        var entries = new List<GameFileEntry>();
 
-        // Download the asset index, then parse it to extract individual asset files.
-        // If the index is already cached on disk (matching SHA-1), skip download.
-        if (File.Exists(indexPath) && assetIndex.Sha1 != null)
-        {
-            var existingSha1 = BitConverter.ToString(
-                System.Security.Cryptography.SHA1.HashData(await File.ReadAllBytesAsync(indexPath, ct).ConfigureAwait(false))
-            ).Replace("-", "").ToLowerInvariant();
+        // Parse the (now present) index into per-object download entries (once).
+        if (TryParseAssetIndex(indexPath, objectsDir, out var objects))
+            entries.AddRange(objects);
 
-            if (existingSha1 == assetIndex.Sha1)
-            {
-                // Index is up to date — parse cached version for asset entries
-                // without re-downloading (which would require the IGameInstaller pipeline).
-                if (TryParseAssetIndex(indexPath, objectsDir, out var cached))
-                    entries.AddRange(cached);
-            }
-        }
-
-        // Virtual assets for legacy (pre-1.6) versions
+        // Virtual assets for legacy (pre-1.6) versions reuse the same parsed object list —
+        // re-parsing the index (identical args ⇒ identical list) and appending it again
+        // would duplicate every entry. Only create the virtual output folder here.
         if (assetIndex.Id is "legacy" or "pre-1.6")
         {
-            // Parse the index to get object paths, then extract virtual assets
             var virtualDir = Path.Combine(assetsDir, "virtual", "legacy");
             Directory.CreateDirectory(virtualDir);
-
-            if (TryParseAssetIndex(indexPath, objectsDir, out var virtualEntries))
-                entries.AddRange(virtualEntries);
         }
 
         return entries;
+    }
+
+    /// <summary>True when the asset index file exists on disk and, when a SHA-1 is known,
+    /// its content matches it.</summary>
+    private static async Task<bool> IsIndexCurrentAsync(string indexPath, string sha1, CancellationToken ct)
+    {
+        if (!File.Exists(indexPath))
+            return false;
+
+        if (string.IsNullOrEmpty(sha1))
+            return false; // No hash to verify against — re-download rather than trust a stale file.
+
+        await using var stream = File.OpenRead(indexPath);
+        var hash = await System.Security.Cryptography.SHA1.HashDataAsync(stream, ct).ConfigureAwait(false);
+        return Convert.ToHexStringLower(hash) == sha1.ToLowerInvariant();
+    }
+
+    /// <summary>Download the asset index JSON to <paramref name="indexPath"/>, verifying the
+    /// SHA-1 when one is provided. A failed or mismatched download throws.</summary>
+    private static async Task DownloadIndexAsync(
+        string indexPath, string url, string sha1, HttpClient http, CancellationToken ct)
+    {
+        var dir = Path.GetDirectoryName(indexPath);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        // The index previously flowed through the retrying parallel installer pipeline;
+        // fetched here once, add bounded retries so a single transient blip (DNS, reset,
+        // 5xx, timeout) does not abort the entire install.
+        const int maxAttempts = 3;
+        Exception? last = null;
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var tempPath = indexPath + ".tmp";
+            try
+            {
+                using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct)
+                    .ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+
+                await using (var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+                await using (var file = File.Create(tempPath))
+                    await stream.CopyToAsync(file, ct).ConfigureAwait(false);
+
+                if (!string.IsNullOrEmpty(sha1))
+                {
+                    await using var verify = File.OpenRead(tempPath);
+                    var hash = await System.Security.Cryptography.SHA1.HashDataAsync(verify, ct).ConfigureAwait(false);
+                    if (Convert.ToHexStringLower(hash) != sha1.ToLowerInvariant())
+                        throw new InvalidDataException($"SHA-1 mismatch for asset index {url}");
+                }
+
+                File.Move(tempPath, indexPath, overwrite: true);
+                return;
+            }
+            catch (InvalidDataException)
+            {
+                // Deterministic content mismatch — retrying cannot fix it.
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { /* best effort */ }
+                throw;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // Network timeout, not caller cancellation — retry.
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { /* best effort */ }
+                last = new IOException($"Timed out downloading asset index {url}");
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException)
+            {
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { /* best effort */ }
+                last = ex;
+            }
+        }
+
+        throw last ?? new IOException($"Failed to download asset index {url}");
     }
 
     /// <summary>Reconstruct virtual assets for legacy versions (pre-1.6).

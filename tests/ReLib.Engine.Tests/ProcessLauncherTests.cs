@@ -76,7 +76,7 @@ public class ProcessLauncherTests
     }
 
     [Fact]
-    public void LaunchExecutor_WithMocks_Completes()
+    public async Task LaunchExecutor_WithMocks_Completes()
     {
         var javaService = Substitute.For<IJavaRuntimeService>();
         javaService.LocateAsync(Arg.Any<JavaRequirement>(), Arg.Any<CancellationToken>())
@@ -120,7 +120,7 @@ public class ProcessLauncherTests
             },
         };
 
-        var result = executor.LaunchAsync(profile, context).Result;
+        var result = await executor.LaunchAsync(profile, context);
 
         result.ExitCode.Should().Be(0);
     }

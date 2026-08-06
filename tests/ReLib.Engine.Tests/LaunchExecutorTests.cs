@@ -260,7 +260,7 @@ public class LaunchExecutorTests
     // ── Print == launch ─────────────────────────────────────────
 
     [Fact]
-    public void BuildCommandLine_MatchesLaunchPipeline()
+    public async Task BuildCommandLine_MatchesLaunchPipeline()
     {
         var java = CreateJavaService("/usr/bin/java");
         var launcher = new RecordingLauncher();
@@ -270,7 +270,7 @@ public class LaunchExecutorTests
         var context = CreateContext();
 
         var printed = executor.BuildCommandLine(profile, context);
-        var launched = executor.LaunchAsync(profile, context).GetAwaiter().GetResult();
+        var launched = await executor.LaunchAsync(profile, context);
 
         launched.ExitCode.Should().Be(0);
         printed.Should().Be(launcher.BuildCommandLine(launcher.LastConfig!));

@@ -2,12 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
-    branches: [main]
+    branches: [master]
 
 jobs:
   ci:
-    uses: ReLauncherMC/.github/.github/workflows/ci.yml@main
+    uses: ReLauncherMC/.github/.github/workflows/ci.yml@master
     with:
       slnx: ReLib.slnx

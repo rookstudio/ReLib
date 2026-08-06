@@ -24,6 +24,15 @@ public sealed record MetaComponentRef
     /// <summary>Whether this version is recommended.</summary>
     public bool Recommended { get; init; }
 
+    /// <summary>Target Minecraft version a loader component is built for, from the index entry's
+    /// <c>net.minecraft</c> requirement (<c>equals</c> or <c>suggests</c>). Null when the entry
+    /// declares no Minecraft constraint (e.g. Fabric/Quilt, which support any version).</summary>
+    public string? McVersion { get; init; }
+
+    /// <summary>Compatible Minecraft version range from the index entry's <c>net.minecraft</c>
+    /// requirement (<c>compatible</c>), e.g. <c>"[1.20,1.20.4]"</c>. Null when not constrained.</summary>
+    public string? McVersionRange { get; init; }
+
     /// <summary>SHA-256 hash of the version JSON.</summary>
     public string? Sha256 { get; init; }
 }

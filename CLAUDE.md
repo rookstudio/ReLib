@@ -37,114 +37,68 @@ Requirements: .NET 10 SDK (see `global.json` for exact version).
 ```
 ReLib/
 ├── src/                              # Core libraries
-│   ├── ReLib/                        # Client entry point + config
+│   ├── ReLib/                        # Client entry point + config + service facades
 │   │   ├── ReLibClient.cs            # Public API: resolve → install → launch
-│   │   └── ReLibConfig.cs            # All configurable options
-│   ├── ReLib.Engine/                 # Launch execution, installation
-│   │   ├── ILaunchExecutor.cs        # Orchestrates launch pipeline
-│   │   ├── EngineEndpoints.cs        # Shared constants (asset URL, Java manifest URL)
-│   │   ├── Launch/                   # Tier strategies (strategy pattern)
-│   │   │   ├── Tiers/
-│   │   │   │   ├── VanillaTierStrategy.cs
-│   │   │   │   ├── LaunchWrapperTierStrategy.cs   (legacy Forge)
-│   │   │   │   ├── ModLauncherTierStrategy.cs      (modern Forge/NeoForge)
-│   │   │   │   └── LaunchTierStrategies.cs         # Strategy selector
-│   │   │   ├── ClasspathBuilder.cs
-│   │   │   ├── ContextBuilder.cs     # Builds PlaceholderContext from profile+config
-│   │   │   ├── ILaunchTierStrategy.cs
+│   │   ├── ReLibClientFactory.cs     # Composition root (all defaults live here)
+│   │   ├── ReLibConfig.cs            # All configurable options
+│   │   └── Services/                 # InstallService, AuthService (client-level facades)
+│   ├── ReLib.Engine.Abstractions/    # Engine contracts: Install/, Java/, Launch/,
+│   │   │                            #   Placeholders/, Process/, Traits/
+│   ├── ReLib.Engine/                 # Engine implementation
+│   │   ├── Launch/                   # LaunchExecutor + tier strategies (strategy pattern)
+│   │   │   ├── LaunchExecutor.cs     # Orchestrates launch pipeline (Java → traits → tier)
+│   │   │   ├── Tiers/                # VanillaTierStrategy, ModLauncherTierStrategy,
+│   │   │   │   │                     #   LaunchTierStrategies (tier → strategy table)
+│   │   │   ├── ClasspathBuilder.cs   # classpath/module-path strings
 │   │   │   ├── LibraryPathResolver.cs    # Maven path → URL/local-path resolution
 │   │   │   └── PathUtils.cs
 │   │   ├── Installer/               # Parallel download pipeline (TPL Dataflow)
-│   │   │   ├── ParallelGameInstaller.cs
-│   │   │   ├── GameFileExtractor.cs
-│   │   │   ├── GameFileEntry.cs
-│   │   │   ├── IGameInstaller.cs
-│   │   │   ├── FileProgress.cs / InstallProgress.cs    # Progress reporting
-│   │   │   └── UpdateTasks/                            # Post-download processing
-│   │   │       ├── IUpdateTask.cs
-│   │   │       └── ChmodTask.cs
+│   │   │   ├── ParallelGameInstaller.cs  # checker → downloader pipeline + retries
+│   │   │   ├── GameFileExtractor.cs      # game/asset/native extraction
+│   │   │   └── UpdateTasks/              # post-download processing (ChmodTask)
 │   │   ├── Java/                    # Java runtime detection + installation
-│   │   │   ├── IJavaRuntimeLocator.cs / IJavaRuntimeInstaller.cs
-│   │   │   ├── JavaRuntimeLocator.cs / JavaRuntimeInstaller.cs
+│   │   │   ├── JavaRuntimeLocator.cs / JavaRuntimeInstaller.cs / JavaRuntimeService.cs
 │   │   │   ├── JavaBinaryFinder.cs / ArchiveExtractor.cs / JavaRuntimeManifestResolver.cs
-│   │   │   ├── Sources/             # Runtime source providers
-│   │   │   │   ├── IJavaRuntimeSource.cs
-│   │   │   │   ├── AdoptiumJavaRuntimeSource.cs
-│   │   │   │   ├── CompositeJavaRuntimeSource.cs
-│   │   │   │   └── MojangJavaRuntimeSource.cs
-│   │   │   └── Models/              # Java runtime data models
-│   │   │       ├── JavaRuntimeInfo.cs / JavaFileEntry.cs / JavaManifestEntry.cs
-│   │   │       └── AdoptiumApiModels.cs
+│   │   │   ├── Sources/             # MojangJavaRuntimeSource, AdoptiumJavaRuntimeSource,
+│   │   │   │                       #   CompositeJavaRuntimeSource
+│   │   │   └── Models/              # Java runtime data models + AdoptiumApiModels
 │   │   ├── Placeholders/            # ${...} placeholder expansion
 │   │   │   ├── PlaceholderResolver.cs
-│   │   │   └── PlaceholderContext.cs
+│   │   │   ├── ContextBuilder.cs    # Builds PlaceholderContext from profile+config
+│   │   │   └── LegacyOptionsTxt.cs
 │   │   ├── Process/                 # Process execution
-│   │   │   ├── IProcessLauncher.cs / ProcessLauncher.cs   # Java process launch
-│   │   │   └── Shell/               # Shell command runner (pre/post commands)
-│   │   │       ├── IShellCommandRunner.cs
-│   │   │       └── SystemShellRunner.cs
-│   │   └── Traits/                  # meta-launcher +trait handlers
-│   │       ├── ITraitHandler.cs
-│   │       └── TraitApplier.cs
+│   │   │   ├── ProcessLauncher.cs   # Java process launch
+│   │   │   └── Shell/               # SystemShellRunner (pre/post commands)
+│   │   └── Traits/                  # TraitApplier (meta-launcher +trait handlers)
 │   ├── ReLib.Meta.Abstractions/      # Core domain models
-│   │   ├── Components/
-│   │   │   ├── MetaComponent.cs      # Canonical metadata component
-│   │   │   ├── LaunchFragment.cs     # Launch contribution of one component
-│   │   │   ├── LaunchTier.cs         # Enum: Vanilla/LaunchWrapper/ModLauncher
-│   │   │   ├── ComponentKind.cs
-│   │   │   └── MetaRequirement.cs
-│   │   ├── Profiles/
-│   │   │   └── LaunchProfile.cs      # Final merged profile (output of merging)
-│   │   ├── Libraries/
-│   │   │   └── LibraryEntry.cs
-│   │   └── Sourcing/
-│   │       └── IMetaSource.cs        # Interface for metadata providers
+│   │   ├── Components/              # MetaComponent, LaunchFragment, LaunchTier,
+│   │   │   │                       #   ComponentKind, MetaRequirement, RuledArgument, LoaderType
+│   │   ├── Profiles/                # LaunchProfile, AssetEntry, JavaRequirement, PathsConfig
+│   │   ├── Libraries/               # LibraryEntry, NativeLibrarySpec
+│   │   ├── Evaluation/              # RulesEvaluator, EvaluationContext
+│   │   ├── Sourcing/                # IMetaSource, MetaComponentRef
+│   │   └── Versioning/              # SchemaVersion
 │   ├── ReLib.Meta.Resolution/        # Dependency graph + merging
-│   │   ├── Graph/
-│   │   │   ├── DependencyGraphResolver.cs  # BFS resolution of requires/recommends
-│   │   │   └── Internal/RequirementMatcher.cs
-│   │   ├── Merging/
-│   │   │   ├── ProfileMerger.cs      # Merge components → LaunchProfile
-│   │   │   ├── LibraryDeduplicator.cs
-│   │   │   └── Internal/ArgumentMerger.cs
-│   │   └── SourceAggregation/
-│   │       ├── CompositeMetaSource.cs  # Chain multiple IMetaSources
-│   │       └── CachingMetaSource.cs
-│   └── ReLib.Auth.Abstractions/      # Auth session + IAuthenticator interface
-├── auth/                            # Authentication implementations
-│   ├── ReLib.Auth.Microsoft/        # Microsoft OAuth (device code flow)
-│   └── ReLib.Auth.ElyBy/           # ElyBy auth
-├── sources/                         # Metadata source implementations
-│   ├── ReLib.Meta.Sources.MetaLauncher/  # meta-launcher meta-repository format
-│   ├── ReLib.Meta.Sources.Upstream/ # Mojang piston meta (vanilla only)
-├── tests/                           # xUnit test projects
-│   ├── ReLib.TestKit/              # Shared test utilities
-│   │   ├── Builders/
-│   │   │   ├── MetaComponentBuilder.cs  # Fluent builder for tests
-│   │   │   └── LaunchProfileBuilder.cs
-│   │   └── Fakes/
-│   │       └── InMemoryMetaSource.cs
-│   └── ReLib.Engine.Tests/
-│       ├── PlaceholderResolverTests.cs
-│       ├── ProcessLauncherTests.cs
-│       └── PathUtilsTests.cs
-├── samples/                         # Sample applications
-│   └── ReLib.Samples.ConsoleLauncher/ # Reference launcher example
-│       ├── Program.cs                 # Entry: parse CLI → run pipeline
-│       ├── Cli/
-│       │   ├── CliOptions.cs          # Strongly typed CLI options
-│       │   └── CliParser.cs           # Parse args + --help
-│       └── Launcher/
-│           ├── ReLibSetup.cs          # ReLibClient factory (REFERENCE)
-│           ├── LaunchPipeline.cs      # resolve → install → launch
-│           └── Sources/
-│               ├── SourceFactory.cs   # IMetaSource factory by name
-│               └── LocalMetaSource.cs # Offline meta-launcher JSON source
-├── libraries/.cache/meta/           # Cached metadata JSON files
+│   │   ├── Graph/                   # DependencyGraphResolver (BFS requires/recommends)
+│   │   ├── Merging/                 # ProfileMerger, LibraryDeduplicator, ArgumentMerger
+│   │   └── SourceAggregation/       # CompositeMetaSource, CachingMetaSource
+│   ├── ReLib.Auth.Abstractions/      # AuthSession + IAuthenticator + exceptions
+│   └── ReLib.Auth.Offline/           # OfflineAuthenticator
+├── tests/                           # xUnit test projects (one per src project)
+│   ├── ReLib.TestKit/               # Builders (MetaComponentBuilder, ...) + InMemoryMetaSource
+│   ├── ReLib.Tests/  ReLib.ApprovalTests/  ReLib.Engine.Tests/
+│   ├── ReLib.Meta.Abstractions.Tests/  ReLib.Meta.Resolution.Tests/
+│   └── ReLib.Auth.Abstractions.Tests/   ReLib.Auth.Offline.Tests/
 ├── Directory.Packages.props         # Central package version management
 ├── Directory.Build.props            # Common build properties (net10.0, nullable, etc.)
 ├── global.json                      # .NET SDK version
 └── ReLib.slnx                       # Solution file (new .slnx format)
+
+# Related repos (separate git repositories)
+- auth providers: ReLib.Auth.Microsoft, ReLib.Auth.ElyBy
+- metadata sources: ReLib.Meta.Sources (MetaLauncher + Upstream)
+- mods: ReLib.Mods, ReLib.Mods.Import, ReLib.Mods.Providers.Modrinth, ReLib.Mods.Providers.CurseForge
+- reference consumer: ReLib.Samples (ReLib.Samples.ConsoleLauncher)
 ```
 
 ## Architecture Overview

@@ -6,7 +6,7 @@ on:
 
 jobs:
   release:
-    uses: ReLauncherMC/.github/.github/workflows/release.yml@main
+    uses: ReLauncherMC/.github/.github/workflows/release.yml@master
     with:
       slnx: ReLib.slnx
     secrets:

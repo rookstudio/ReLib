@@ -54,6 +54,7 @@ namespace ReLib.Engine.Abstractions.Install
         public string? Digest { get; init; }
         public ReLib.Engine.Abstractions.Install.FileHashAlgorithm DigestAlgorithm { get; init; }
         public bool IsAlwaysStale { get; init; }
+        public required string Name { get; init; }
         public required string RelativePath { get; init; }
         public long? Size { get; init; }
         public int? UnixMode { get; init; }
@@ -93,6 +94,7 @@ namespace ReLib.Engine.Abstractions.Install
         public LegacyAssetObject() { }
         public required string Name { get; init; }
         public required string ObjectHash { get; init; }
+        public long Size { get; init; }
     }
     public sealed class NativeLibrarySource : System.IEquatable<ReLib.Engine.Abstractions.Install.NativeLibrarySource>
     {

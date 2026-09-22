@@ -31,6 +31,11 @@ public sealed record InstallPlan
 /// <summary>One file to fetch and place, relative to the game directory.</summary>
 public sealed record InstallFile
 {
+    /// <summary>A human-readable name for diagnostics — the library's Maven coordinate, the client
+    /// jar's file name, or the asset key — mirroring <see cref="GameFileEntry.Name"/>. Not a path:
+    /// a caller uses it to name a file in a refusal or a log, where a relative path reads poorly.</summary>
+    public required string Name { get; init; }
+
     /// <summary>Target path relative to the game directory, using forward slashes
     /// (e.g. <c>libraries/net/…/x.jar</c>, <c>assets/objects/ab/abcd…</c>, <c>1.20.1.jar</c>).</summary>
     public required string RelativePath { get; init; }
@@ -101,4 +106,8 @@ public sealed record LegacyAssetObject
 
     /// <summary>The object's original name/path relative to the destination directory.</summary>
     public required string Name { get; init; }
+
+    /// <summary>Exact size in bytes the index publishes for the object, so a caller can bound the
+    /// fetch that places it under its name.</summary>
+    public long Size { get; init; }
 }

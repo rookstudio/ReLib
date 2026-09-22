@@ -125,6 +125,7 @@ internal sealed class GameFileExtractor : IGameFileExtractor
         var files = entries
             .Select(entry => new InstallFile
             {
+                Name = entry.Name,
                 RelativePath = Relative(gameDir, entry.Path),
                 Url = entry.Url,
                 Digest = entry.Hash,
@@ -148,6 +149,7 @@ internal sealed class GameFileExtractor : IGameFileExtractor
             {
                 files.Insert(0, new InstallFile
                 {
+                    Name = $"asset index '{assetIndexId}'",
                     RelativePath = indexRelative,
                     Url = assetIndexUrl,
                     Digest = profile.AssetIndex.Sha1,
@@ -158,8 +160,8 @@ internal sealed class GameFileExtractor : IGameFileExtractor
         }
 
         var natives = DescribeNatives(profile, paths, gameDir, files);
-        var legacyAssets = await DescribeLegacyAssetsAsync(profile, paths, gameDir, version, ct)
-            .ConfigureAwait(false);
+        var legacyAssets = await DescribeLegacyAssetsAsync(
+            profile, paths, gameDir, version, assetIndexCacheDir, ct).ConfigureAwait(false);
 
         return new InstallPlan { Files = files, Natives = natives, LegacyAssets = legacyAssets };
     }
@@ -209,7 +211,8 @@ internal sealed class GameFileExtractor : IGameFileExtractor
     /// layout. Reads the (already-fetched) asset index to build the object copy list, exactly the
     /// input <see cref="MaterializeLegacyAssetsAsync"/> would act on.</summary>
     private static async Task<LegacyAssetMaterialization?> DescribeLegacyAssetsAsync(
-        LaunchProfile profile, PathsConfig paths, string gameDir, string version, CancellationToken ct)
+        LaunchProfile profile, PathsConfig paths, string gameDir, string version,
+        string? assetIndexCacheDir, CancellationToken ct)
     {
         var assetIndexId = profile.AssetIndex?.Id;
         if (string.IsNullOrEmpty(assetIndexId))
@@ -221,8 +224,13 @@ internal sealed class GameFileExtractor : IGameFileExtractor
             return null;
 
         var objects = new List<LegacyAssetObject>();
-        var indexPath = AssetLayoutResolver.IndexPath(assetsDir, assetIndexId);
-        if (indexPath != null && File.Exists(indexPath))
+        // Read the index from the same place ExtractAssetsAsync fetched it: the describe path
+        // redirects it to the cache dir outside the world, so reading it from assetsDir (as an
+        // install would) finds nothing and yields an empty, wrong copy list.
+        var indexesDir = Path.Combine(
+            assetIndexCacheDir is null ? assetsDir : Path.GetFullPath(assetIndexCacheDir), "indexes");
+        var indexPath = Path.Combine(indexesDir, $"{assetIndexId}.json");
+        if (File.Exists(indexPath))
         {
             try
             {
@@ -234,7 +242,12 @@ internal sealed class GameFileExtractor : IGameFileExtractor
                     {
                         if (string.IsNullOrEmpty(value?.Hash) || value.Hash.Length < 2)
                             continue;
-                        objects.Add(new LegacyAssetObject { ObjectHash = value.Hash, Name = key });
+                        objects.Add(new LegacyAssetObject
+                        {
+                            ObjectHash = value.Hash,
+                            Name = key,
+                            Size = value.Size,
+                        });
                     }
                 }
             }

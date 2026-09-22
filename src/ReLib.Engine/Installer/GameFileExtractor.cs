@@ -11,6 +11,7 @@ using ReLib.Engine.Launch;
 using ReLib.Engine.Abstractions.Launch;
 using ReLib.Engine.Abstractions.Install;
 using ReLib.Meta.Abstractions;
+using ReLib.Meta.Abstractions.Libraries;
 
 /// <summary>Converts a resolved LaunchProfile into a flat list of GameFileEntry items
 /// ready for the IGameInstaller pipeline.</summary>
@@ -484,13 +485,8 @@ internal sealed class GameFileExtractor : IGameFileExtractor
     /// <summary>Build a classifier-qualified Maven coordinate from a base coordinate and classifier.
     /// Given <c>"group:artifact:version"</c> and <c>"natives-linux"</c>, returns
     /// <c>"group:artifact:version:natives-linux"</c>.</summary>
-    private static string BuildClassifierCoordinate(string mavenName, string classifier)
-    {
-        var parts = mavenName.Split(':');
-        return parts.Length >= 3
-            ? $"{parts[0]}:{parts[1]}:{parts[2]}:{classifier}"
-            : $"{mavenName}:{classifier}";
-    }
+    private static string BuildClassifierCoordinate(string mavenName, string classifier) =>
+        MavenCoordinate.WithClassifier(mavenName, classifier);
     /// <summary>Download the asset index and produce GameFileEntry items for each asset object.</summary>
     internal static async Task<List<GameFileEntry>> ExtractAssetsAsync(
         LaunchProfile profile, PathsConfig paths, string version, HttpClient http, CancellationToken ct,

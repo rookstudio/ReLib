@@ -142,6 +142,11 @@ namespace ReLib.Meta.Abstractions.Libraries
         public static ReLib.Meta.Abstractions.Libraries.LibraryEntry FromDirectUrl(string name, string url, string? sha1 = null, string? sha256 = null, long? size = default) { }
         public static ReLib.Meta.Abstractions.Libraries.LibraryEntry FromMavenCoordinate(string name, string? mavenBaseUrl = null) { }
     }
+    public static class MavenCoordinate
+    {
+        public static string ToRelativePath(string coordinate) { }
+        public static string WithClassifier(string coordinate, string classifier) { }
+    }
     public static class MavenRepositories
     {
         public const string LibrariesMinecraftNet = "https://libraries.minecraft.net/";

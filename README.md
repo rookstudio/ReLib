@@ -19,7 +19,9 @@ Java runtime management, and process launching).
 - **Parallel installation** — TPL-Dataflow download pipeline with SHA-1 verification, retries,
   atomic renames, and per-file / per-byte progress reporting.
 - **Java runtime management** — detects local runtimes (registry, `/usr/lib/jvm`, `JAVA_HOME`,
-  `PATH`) and can install missing runtimes from Mojang or Adoptium.
+  `PATH`) and can install missing runtimes from Mojang or Adoptium. `DescribeJavaAsync` exposes a
+  pure managed-runtime plan (publisher URLs, digests, exact sizes, confined paths, executable mode,
+  and tree recipe) for launchers that apply downloads through their own governed storage layer.
 - **Launch tiers** — one strategy per mechanism: plain classpath (vanilla/Fabric/Quilt),
   LaunchWrapper (legacy Forge/LiteLoader), and ModLauncher (modern Forge/NeoForge).
 - **Pluggable auth** — Microsoft (device-code OAuth), Ely.by; offline play via the ReLib.Auth.Offline package + explicit authenticator registration.
@@ -41,6 +43,7 @@ multi-targeting an older baseline.
 using ReLib;
 using ReLib.Auth.Abstractions;
 using ReLib.Meta.Abstractions;
+using ReLib.Meta.Abstractions.Profiles;
 using ReLib.Meta.Abstractions.Sourcing;
 
 // 1. Shared HTTP + meta source (meta-launcher index covers vanilla + loaders)
@@ -48,16 +51,12 @@ var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
 var source = new ReLib.Meta.Sources.MetaLauncher.MetaLauncherSource(
     new ReLib.Meta.Sources.MetaLauncher.Client.MetaLauncherHttpClient(http));
 
-var client = ReLibClientFactory.Create(new ReLibConfig
+var client = ReLibClientFactory.Create(new ReLibClientOptions
 {
-    Meta = new MetaConfig { Source = source },
-    Paths = new PathsConfig
+    Meta = new MetaConfig
     {
-        GameDirectory = "instances/1.20.4",
-        LibrariesDirectory = "libraries",
-        NativesDirectory = "instances/1.20.4/natives",
-        AssetsDirectory = "assets",
-        RuntimeDirectory = "runtime",
+        Source = source,
+        CacheDirectory = "cache/meta",
     },
     Auth = new AuthConfig
     {
@@ -71,6 +70,16 @@ var client = ReLibClientFactory.Create(new ReLibConfig
     },
 });
 
+// Paths and per-op knobs are per call — the client holds no baked paths:
+var paths = new PathsConfig
+{
+    GameDirectory = "instances/1.20.4",
+    LibrariesDirectory = "libraries",
+    NativesDirectory = "instances/1.20.4/natives",
+    AssetsDirectory = "assets",
+    RuntimeDirectory = "runtime",
+};
+
 // 2. Resolve the dependency graph (Minecraft + optional loader) into a LaunchProfile
 var roots = new[]
 {
@@ -78,15 +87,22 @@ var roots = new[]
 };
 var profile = await client.ResolveAsync(roots);
 
-// 3. Install game files (libraries, assets, natives, client JAR)
-await client.InstallAsync(roots, ct: CancellationToken.None);
+// 3. Install game files (libraries, assets, natives, client JAR) — paths + per-op
+// install knobs are supplied per call, so the caller controls freshness.
+await client.InstallAsync(roots, paths,
+    new ReLib.Engine.Abstractions.Install.InstallOptions
+    {
+        MaxConcurrentTasks = 10,
+        MaxConcurrentDownloads = 6,
+        DownloadRetryCount = 3,
+    });
 
-// 4. Resolve a session and build the placeholder context
+// 4. Resolve a session and build the placeholder context (per-call paths + launch knobs)
 var session = await client.ResolveSessionAsync();
-var context = await client.BuildContextAsync(profile, session, "1.20.4");
+var context = await client.BuildContextAsync(profile, session, "1.20.4", paths);
 
 // 5. Launch — waitForExit: false starts the game detached
-var result = await client.LaunchAsync(profile, context, waitForExit: false);
+var result = await client.LaunchAsync(profile, context, paths, waitForExit: false);
 Console.WriteLine($"Started: {result.Started}, ExitCode: {result.ExitCode}");
 ```
 
@@ -94,7 +110,7 @@ Console.WriteLine($"Started: {result.Started}, ExitCode: {result.ExitCode}");
 
 - **Launcher pipeline** — `resolve → install → launch` is the reference flow.
   A complete working sample lives in
-  [`samples/ReLib.Samples.ConsoleLauncher`](samples/ReLib.Samples.ConsoleLauncher).
+  [ReLib.Samples.ConsoleLauncher](https://github.com/ReLauncherMC/ReLib.Samples).
 - **Launch tiers** — how Vanilla / LaunchWrapper / ModLauncher invocations are assembled.
 - **Extending** — add a new loader by contributing a metadata mapper, never by touching the
   executor (see the `ILaunchTierStrategy` seam).
@@ -111,3 +127,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for build, test, and PR guidelines.
 ## License
 
 [MIT](LICENSE) © Hoxiee
+
+## Legal
+
+ReLib is an independent project with no relationship to the rights holders of the game it launches.
+
+NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
+
+Minecraft is a trademark of Mojang Synergies AB. Mojang and Microsoft are named here only to
+describe the services and endpoints ReLib talks to.

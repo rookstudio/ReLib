@@ -37,6 +37,12 @@ public sealed record LaunchProfile
     /// <summary>URL to download the main client JAR (propagated from MetaComponent.MainJarUrl).</summary>
     public string? ClientJarUrl { get; init; }
 
+    /// <summary>SHA-1 of the main client JAR (propagated from MetaComponent.MainJarSha1).</summary>
+    public string? ClientJarSha1 { get; init; }
+
+    /// <summary>Byte size of the main client JAR (propagated from MetaComponent.MainJarSize).</summary>
+    public long? ClientJarSize { get; init; }
+
     /// <summary>Java requirement (from net.minecraft component).</summary>
     public JavaRequirement? JavaRequirement { get; init; }
 

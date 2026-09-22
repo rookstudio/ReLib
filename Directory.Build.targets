@@ -16,8 +16,10 @@
     <PackageTags>minecraft;launcher;forge;neoforge;fabric;quilt;liteloader</PackageTags>
     <Authors>Hoxiee</Authors>
     <RepositoryType>git</RepositoryType>
-    <!-- TODO: point at the real repository once a remote is configured. -->
+    <!-- Canonical URL, set literally rather than derived from git: packages are built from clones
+         that may have no remote configured, and this value has to be identical in all of them. -->
     <RepositoryUrl>https://github.com/ReLauncherMC/ReLib</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/ReLauncherMC/ReLib</PackageProjectUrl>
     <PackageDescription>ReLib — a .NET library for resolving, installing, and launching Minecraft Java Edition with support for every major mod loader.</PackageDescription>
   </PropertyGroup>
 
@@ -25,4 +27,7 @@
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(IsPackable)' != 'false' and ('$(CI)' == 'true' or '$(EnableSourceLink)' == 'true')">
+    <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

@@ -1,0 +1,370 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib.Engine.Abstractions.Install
+{
+    public sealed class ByteProgress : System.IEquatable<ReLib.Engine.Abstractions.Install.ByteProgress>
+    {
+        public ByteProgress(long TotalBytes, long ProgressedBytes) { }
+        public long ProgressedBytes { get; init; }
+        public double Ratio { get; }
+        public long TotalBytes { get; init; }
+        public static ReLib.Engine.Abstractions.Install.ByteProgress operator +(ReLib.Engine.Abstractions.Install.ByteProgress a, ReLib.Engine.Abstractions.Install.ByteProgress b) { }
+    }
+    public enum FileHashAlgorithm
+    {
+        Sha1 = 0,
+        Sha256 = 1,
+    }
+    public sealed class FileProgress : System.IEquatable<ReLib.Engine.Abstractions.Install.FileProgress>
+    {
+        public FileProgress(int TotalFiles, int CompletedFiles, string? CurrentFileName) { }
+        public int CompletedFiles { get; init; }
+        public string? CurrentFileName { get; init; }
+        public int TotalFiles { get; init; }
+    }
+    public sealed class GameFileEntry : System.IEquatable<ReLib.Engine.Abstractions.Install.GameFileEntry>
+    {
+        public GameFileEntry() { }
+        public string? Hash { get; init; }
+        public ReLib.Engine.Abstractions.Install.FileHashAlgorithm HashAlgorithm { get; init; }
+        public bool IsAlwaysStale { get; init; }
+        public required string Name { get; init; }
+        public required string Path { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Engine.Abstractions.Install.IUpdateTask> PostTasks { get; init; }
+        public long Size { get; init; }
+        public required string Url { get; init; }
+    }
+    public interface IGameFileExtractor
+    {
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Install.InstallPlan> DescribeInstallAsync(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, string version, ReLib.Meta.Abstractions.Profiles.PathsConfig paths, System.Net.Http.HttpClient http, string? assetIndexCacheDir = null, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<System.Collections.Generic.List<ReLib.Engine.Abstractions.Install.GameFileEntry>> ExtractAsync(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, string version, ReLib.Meta.Abstractions.Profiles.PathsConfig paths, ReLib.Engine.Abstractions.Java.JavaRuntimeInfo? javaInfo, System.Net.Http.HttpClient http, System.Threading.CancellationToken ct);
+        System.Threading.Tasks.Task MaterializeLegacyAssetsAsync(string assetsDir, string? assetIndexId, string gameDir, System.Threading.CancellationToken ct = default);
+    }
+    public interface IGameInstaller
+    {
+        System.Threading.Tasks.Task InstallAsync(System.Collections.Generic.IEnumerable<ReLib.Engine.Abstractions.Install.GameFileEntry> files, ReLib.Engine.Abstractions.Install.InstallOptions? options = null, System.IProgress<ReLib.Engine.Abstractions.Install.FileProgress>? fileProgress = null, System.IProgress<ReLib.Engine.Abstractions.Install.ByteProgress>? byteProgress = null, System.Threading.CancellationToken ct = default);
+    }
+    public interface IUpdateTask
+    {
+        System.Threading.Tasks.Task ExecuteAsync(string filePath, System.Threading.CancellationToken ct);
+    }
+    public sealed class InstallFile : System.IEquatable<ReLib.Engine.Abstractions.Install.InstallFile>
+    {
+        public InstallFile() { }
+        public string? Digest { get; init; }
+        public ReLib.Engine.Abstractions.Install.FileHashAlgorithm DigestAlgorithm { get; init; }
+        public bool IsAlwaysStale { get; init; }
+        public required string RelativePath { get; init; }
+        public long? Size { get; init; }
+        public int? UnixMode { get; init; }
+        public required string Url { get; init; }
+    }
+    public sealed class InstallOptions : System.IEquatable<ReLib.Engine.Abstractions.Install.InstallOptions>
+    {
+        public InstallOptions() { }
+        public int DownloadRetryCount { get; init; }
+        public int? MaxConcurrentDownloads { get; init; }
+        public int? MaxConcurrentTasks { get; init; }
+    }
+    public sealed class InstallPlan : System.IEquatable<ReLib.Engine.Abstractions.Install.InstallPlan>
+    {
+        public InstallPlan() { }
+        public required System.Collections.Generic.IReadOnlyList<ReLib.Engine.Abstractions.Install.InstallFile> Files { get; init; }
+        public ReLib.Engine.Abstractions.Install.LegacyAssetMaterialization? LegacyAssets { get; init; }
+        public required System.Collections.Generic.IReadOnlyList<ReLib.Engine.Abstractions.Install.NativeLibrarySource> Natives { get; init; }
+    }
+    public sealed class InstallProgress : System.IEquatable<ReLib.Engine.Abstractions.Install.InstallProgress>
+    {
+        public InstallProgress(string Phase, int Current, int Total, string? ItemName = null) { }
+        public int Current { get; init; }
+        public string? ItemName { get; init; }
+        public string Phase { get; init; }
+        public int Total { get; init; }
+    }
+    public sealed class LegacyAssetMaterialization : System.IEquatable<ReLib.Engine.Abstractions.Install.LegacyAssetMaterialization>
+    {
+        public LegacyAssetMaterialization() { }
+        public required string DestinationRelativePath { get; init; }
+        public required ReLib.Meta.Abstractions.Profiles.AssetLayout Layout { get; init; }
+        public required System.Collections.Generic.IReadOnlyList<ReLib.Engine.Abstractions.Install.LegacyAssetObject> Objects { get; init; }
+    }
+    public sealed class LegacyAssetObject : System.IEquatable<ReLib.Engine.Abstractions.Install.LegacyAssetObject>
+    {
+        public LegacyAssetObject() { }
+        public required string Name { get; init; }
+        public required string ObjectHash { get; init; }
+    }
+    public sealed class NativeLibrarySource : System.IEquatable<ReLib.Engine.Abstractions.Install.NativeLibrarySource>
+    {
+        public NativeLibrarySource() { }
+        public string? Digest { get; init; }
+        public ReLib.Engine.Abstractions.Install.FileHashAlgorithm DigestAlgorithm { get; init; }
+        public required System.Collections.Generic.IReadOnlyList<string> ExtractExcludes { get; init; }
+        public required string RelativePath { get; init; }
+    }
+}
+namespace ReLib.Engine.Abstractions.Java
+{
+    public interface IJavaRuntimeInstaller
+    {
+        System.Threading.Tasks.Task<string?> EnsureJavaAsync(ReLib.Meta.Abstractions.Profiles.JavaRequirement requirement, ReLib.Meta.Abstractions.Profiles.PathsConfig paths, System.IProgress<ReLib.Engine.Abstractions.Install.FileProgress>? fileProgress = null, System.IProgress<ReLib.Engine.Abstractions.Install.ByteProgress>? byteProgress = null, System.Threading.CancellationToken ct = default);
+    }
+    public interface IJavaRuntimeLocator
+    {
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Java.JavaRuntimeResult?> FindAnyAsync(System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Java.JavaRuntimeResult?> FindAsync(ReLib.Meta.Abstractions.Profiles.JavaRequirement requirement, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Java.JavaRuntimeResult?> InspectAsync(string javaPath, System.Threading.CancellationToken ct = default);
+    }
+    public interface IJavaRuntimeManifestResolver
+    {
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Java.JavaRuntimeInfo?> FindComponentAsync(string componentName, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<System.Collections.Generic.List<ReLib.Engine.Abstractions.Java.JavaFileEntry>> GetFilesAsync(string manifestUrl, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<System.Collections.Generic.List<ReLib.Engine.Abstractions.Java.JavaManifestEntry>> GetRuntimesForCurrentOSAsync(System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<System.Collections.Generic.List<ReLib.Engine.Abstractions.Java.JavaManifestEntry>> GetRuntimesForOSAsync(string os, System.Threading.CancellationToken ct = default);
+    }
+    public interface IJavaRuntimeService
+    {
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Java.JavaRuntimePlan> DescribeAsync(ReLib.Meta.Abstractions.Profiles.JavaRequirement requirement, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Java.JavaRuntimeResolution> InspectAsync(string javaPath, ReLib.Meta.Abstractions.Profiles.JavaRequirement requirement, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Java.JavaRuntimeResolution> LocateAsync(ReLib.Meta.Abstractions.Profiles.JavaRequirement requirement, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Java.JavaRuntimeResolution> ResolveAsync(ReLib.Meta.Abstractions.Profiles.JavaRequirement requirement, ReLib.Meta.Abstractions.Profiles.PathsConfig paths, System.IProgress<ReLib.Engine.Abstractions.Install.FileProgress>? fileProgress = null, System.IProgress<ReLib.Engine.Abstractions.Install.ByteProgress>? byteProgress = null, System.Threading.CancellationToken ct = default);
+    }
+    public interface IJavaRuntimeSource
+    {
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Java.JavaRuntimePlan?> DescribeAsync(ReLib.Meta.Abstractions.Profiles.JavaRequirement requirement, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<string?> TryInstallAsync(ReLib.Meta.Abstractions.Profiles.JavaRequirement requirement, ReLib.Meta.Abstractions.Profiles.PathsConfig paths, System.IProgress<ReLib.Engine.Abstractions.Install.FileProgress>? fileProgress = null, System.IProgress<ReLib.Engine.Abstractions.Install.ByteProgress>? byteProgress = null, System.Threading.CancellationToken ct = default);
+    }
+    public sealed class JavaFileEntry : System.IEquatable<ReLib.Engine.Abstractions.Java.JavaFileEntry>
+    {
+        public JavaFileEntry() { }
+        public bool Executable { get; init; }
+        public required string Name { get; init; }
+        public string? Sha1 { get; init; }
+        public long Size { get; init; }
+        public required string Url { get; init; }
+    }
+    public sealed class JavaManifestEntry : System.IEquatable<ReLib.Engine.Abstractions.Java.JavaManifestEntry>
+    {
+        public JavaManifestEntry() { }
+        public required string Component { get; init; }
+        public string? ManifestUrl { get; init; }
+        public required string Os { get; init; }
+        public string? VersionName { get; init; }
+    }
+    public sealed class JavaRuntimeArtifact : System.IEquatable<ReLib.Engine.Abstractions.Java.JavaRuntimeArtifact>
+    {
+        public JavaRuntimeArtifact() { }
+        public required string Digest { get; init; }
+        public required ReLib.Engine.Abstractions.Java.JavaRuntimeDigestAlgorithm DigestAlgorithm { get; init; }
+        public bool Executable { get; init; }
+        public required string RelativePath { get; init; }
+        public required long Size { get; init; }
+        public int? UnixMode { get; init; }
+        public required string Url { get; init; }
+    }
+    public enum JavaRuntimeDigestAlgorithm
+    {
+        Sha1 = 0,
+        Sha256 = 1,
+    }
+    public sealed class JavaRuntimeInfo : System.IEquatable<ReLib.Engine.Abstractions.Java.JavaRuntimeInfo>
+    {
+        public JavaRuntimeInfo() { }
+        public required string ComponentName { get; init; }
+        public required string ManifestUrl { get; init; }
+    }
+    public sealed class JavaRuntimeNotFoundException : System.Exception
+    {
+        public JavaRuntimeNotFoundException(string message) { }
+        public JavaRuntimeNotFoundException(string message, System.Exception inner) { }
+    }
+    public sealed class JavaRuntimePlan : System.IEquatable<ReLib.Engine.Abstractions.Java.JavaRuntimePlan>
+    {
+        public JavaRuntimePlan() { }
+        public required System.Collections.Generic.IReadOnlyList<ReLib.Engine.Abstractions.Java.JavaRuntimeArtifact> Artifacts { get; init; }
+        public int ExecutableMode { get; init; }
+        public required string ExecutablePath { get; init; }
+        public required int MajorVersion { get; init; }
+        public required string Provider { get; init; }
+        public required ReLib.Engine.Abstractions.Java.JavaRuntimeTreeRecipe Recipe { get; init; }
+        public required string RuntimeId { get; init; }
+    }
+    public sealed class JavaRuntimeResolution : System.IEquatable<ReLib.Engine.Abstractions.Java.JavaRuntimeResolution>
+    {
+        public JavaRuntimeResolution() { }
+        public ReLib.Engine.Abstractions.Java.JavaRuntimeInfo? Component { get; init; }
+        public required string JavaPath { get; init; }
+    }
+    public sealed class JavaRuntimeResult : System.IEquatable<ReLib.Engine.Abstractions.Java.JavaRuntimeResult>
+    {
+        public JavaRuntimeResult() { }
+        public required string JavaPath { get; init; }
+        public int MajorVersion { get; init; }
+        public required string Version { get; init; }
+    }
+    public sealed class JavaRuntimeTreeRecipe : System.IEquatable<ReLib.Engine.Abstractions.Java.JavaRuntimeTreeRecipe>
+    {
+        public JavaRuntimeTreeRecipe() { }
+        public required ReLib.Engine.Abstractions.Java.JavaRuntimeTreeRecipeKind Kind { get; init; }
+        public int StripLeadingPathComponents { get; init; }
+    }
+    public enum JavaRuntimeTreeRecipeKind
+    {
+        Files = 0,
+        TarGzip = 1,
+        Zip = 2,
+    }
+}
+namespace ReLib.Engine.Abstractions.Launch
+{
+    public interface ILaunchExecutor
+    {
+        System.Threading.Tasks.Task<string> BuildCommandLineAsync(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, ReLib.Engine.Abstractions.Placeholders.PlaceholderContext context, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Process.ProcessResult> LaunchAsync(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, ReLib.Engine.Abstractions.Placeholders.PlaceholderContext context, ReLib.Meta.Abstractions.Profiles.PathsConfig paths, ReLib.Engine.Abstractions.Launch.LaunchOptions? options = null, bool waitForExit = true, System.Threading.CancellationToken ct = default);
+    }
+    public interface ILaunchTierStrategies
+    {
+        ReLib.Engine.Abstractions.Launch.ILaunchTierStrategy Resolve(ReLib.Meta.Abstractions.Components.LaunchTier tier);
+    }
+    public interface ILaunchTierStrategy
+    {
+        ReLib.Meta.Abstractions.Components.LaunchTier Tier { get; }
+        ReLib.Engine.Abstractions.Launch.LaunchInvocation Assemble(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, ReLib.Engine.Abstractions.Placeholders.PlaceholderContext context, System.Collections.Generic.IReadOnlyList<string> jvmArgs, System.Collections.Generic.IReadOnlyList<string> gameArgs);
+    }
+    public sealed class LaunchInvocation : System.IEquatable<ReLib.Engine.Abstractions.Launch.LaunchInvocation>
+    {
+        public LaunchInvocation() { }
+        public string? Classpath { get; init; }
+        public required System.Collections.Generic.IReadOnlyList<string> GameArguments { get; init; }
+        public required System.Collections.Generic.IReadOnlyList<string> JvmArguments { get; init; }
+        public required string MainClass { get; init; }
+        public string? ModulePath { get; init; }
+    }
+    public sealed class LaunchOptions : System.IEquatable<ReLib.Engine.Abstractions.Launch.LaunchOptions>
+    {
+        public LaunchOptions() { }
+        public bool? Fullscreen { get; init; }
+        public string? InitialMemory { get; init; }
+        public string? MaxMemory { get; init; }
+        public string? PostExitCommand { get; init; }
+        public string? PreLaunchCommand { get; init; }
+        public string? ServerAddress { get; init; }
+        public ushort? ServerPort { get; init; }
+        public int? WindowHeight { get; init; }
+        public int? WindowWidth { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> ToGameArguments() { }
+        public System.Collections.Generic.IReadOnlyList<string> ToJvmArguments() { }
+    }
+    public sealed class LaunchOptionsBuilder
+    {
+        public LaunchOptionsBuilder() { }
+        public ReLib.Engine.Abstractions.Launch.LaunchOptions Build() { }
+        public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder Memory(string? maximum, string? initial = null) { }
+        public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder PostExitCommand(string? command) { }
+        public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder PreLaunchCommand(string? command) { }
+        public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder Server(string? address, ushort? port = default) { }
+        public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder Window(int? width = default, int? height = default, bool fullscreen = false) { }
+    }
+}
+namespace ReLib.Engine.Abstractions.Placeholders
+{
+    public sealed class GamePathsPlaceholders : System.IEquatable<ReLib.Engine.Abstractions.Placeholders.GamePathsPlaceholders>
+    {
+        public GamePathsPlaceholders() { }
+        public required string AssetsIndexName { get; init; }
+        public required string AssetsRoot { get; init; }
+        public string? Classpath { get; init; }
+        public string? ClasspathSeparator { get; init; }
+        public string? ClientJarPath { get; init; }
+        public required string GameDirectory { get; init; }
+        public string? LibraryDirectory { get; init; }
+        public string? ModulePath { get; init; }
+        public required string NativesDirectory { get; init; }
+    }
+    public interface IContextBuilder
+    {
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Placeholders.PlaceholderContext> BuildContext(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, ReLib.Meta.Abstractions.Profiles.PathsConfig paths, string version, ReLib.Auth.Abstractions.AuthSession session, ReLib.Engine.Abstractions.Launch.LaunchOptions? options, System.Threading.CancellationToken ct);
+    }
+    public sealed class LauncherPlaceholders : System.IEquatable<ReLib.Engine.Abstractions.Placeholders.LauncherPlaceholders>
+    {
+        public LauncherPlaceholders() { }
+        public string? Name { get; init; }
+        public string? Version { get; init; }
+    }
+    public sealed class PlaceholderContext : System.IEquatable<ReLib.Engine.Abstractions.Placeholders.PlaceholderContext>
+    {
+        public PlaceholderContext() { }
+        public required ReLib.Engine.Abstractions.Placeholders.GamePathsPlaceholders GamePaths { get; init; }
+        public ReLib.Engine.Abstractions.Placeholders.LauncherPlaceholders Launcher { get; init; }
+        public required ReLib.Engine.Abstractions.Placeholders.PlayerPlaceholders Player { get; init; }
+        public ReLib.Engine.Abstractions.Placeholders.RuntimePlaceholders Runtime { get; init; }
+        public required ReLib.Engine.Abstractions.Placeholders.VersionPlaceholders Version { get; init; }
+    }
+    public sealed class PlayerPlaceholders : System.IEquatable<ReLib.Engine.Abstractions.Placeholders.PlayerPlaceholders>
+    {
+        public PlayerPlaceholders() { }
+        public string? AccessToken { get; init; }
+        public string? ClientId { get; init; }
+        public required string Name { get; init; }
+        public string? UserProperties { get; init; }
+        public string? UserType { get; init; }
+        public string? Uuid { get; init; }
+    }
+    public sealed class RuntimePlaceholders : System.IEquatable<ReLib.Engine.Abstractions.Placeholders.RuntimePlaceholders>
+    {
+        public RuntimePlaceholders() { }
+        public System.Collections.Generic.IReadOnlyDictionary<string, string>? CensorFilter { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string>? ExtraGameArguments { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string>? ExtraJvmArguments { get; init; }
+        public string? ForgeInstallerPath { get; init; }
+        public string? JavaPath { get; init; }
+    }
+    public sealed class VersionPlaceholders : System.IEquatable<ReLib.Engine.Abstractions.Placeholders.VersionPlaceholders>
+    {
+        public VersionPlaceholders() { }
+        public required string Name { get; init; }
+        public string? ProfileId { get; init; }
+        public string? Type { get; init; }
+    }
+}
+namespace ReLib.Engine.Abstractions.Process
+{
+    public interface IProcessLauncher
+    {
+        string BuildCommandLine(ReLib.Engine.Abstractions.Process.ProcessLaunchConfig config);
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Process.ProcessResult> RunAsync(ReLib.Engine.Abstractions.Process.ProcessLaunchConfig config, bool waitForExit = true, System.Threading.CancellationToken ct = default);
+    }
+    public interface IShellCommandRunner
+    {
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Process.ProcessResult> RunAsync(string command, string workingDirectory, System.Threading.CancellationToken ct = default);
+    }
+    public sealed class ProcessLaunchConfig : System.IEquatable<ReLib.Engine.Abstractions.Process.ProcessLaunchConfig>
+    {
+        public ProcessLaunchConfig() { }
+        public System.Collections.Generic.IReadOnlyDictionary<string, string>? CensorFilter { get; init; }
+        public System.Collections.Generic.IReadOnlyDictionary<string, string>? EnvironmentVariables { get; init; }
+        public required System.Collections.Generic.IReadOnlyList<string> GameArguments { get; init; }
+        public required string JavaPath { get; init; }
+        public required System.Collections.Generic.IReadOnlyList<string> JvmArguments { get; init; }
+        public required string MainClass { get; init; }
+        public required string WorkingDirectory { get; init; }
+    }
+    public sealed class ProcessResult : System.IEquatable<ReLib.Engine.Abstractions.Process.ProcessResult>
+    {
+        public ProcessResult() { }
+        public System.TimeSpan? Duration { get; init; }
+        public string? ErrorMessage { get; init; }
+        public int ExitCode { get; init; }
+        public bool Started { get; init; }
+        public string? Stderr { get; init; }
+        public string? Stdout { get; init; }
+        public bool Successful { get; init; }
+    }
+}
+namespace ReLib.Engine.Abstractions.Traits
+{
+    public interface ITraitHandler
+    {
+        void Apply(System.Collections.Generic.IReadOnlySet<string> traits, System.Collections.Generic.List<string> jvmArgs, System.Collections.Generic.List<string> gameArgs);
+    }
+}

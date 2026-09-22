@@ -1,7 +1,7 @@
 namespace ReLib.Meta.Resolution.Graph;
 
 /// <summary>Thrown when two root components require different versions of the same uid via 'equals'.</summary>
-public sealed class ResolutionConflictException : Exception
+internal sealed class ResolutionConflictException : Exception
 {
     /// <summary>The conflicting component UID.</summary>
     public string Uid { get; }

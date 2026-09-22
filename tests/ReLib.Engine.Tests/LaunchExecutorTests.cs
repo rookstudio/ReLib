@@ -65,7 +65,7 @@ public class LaunchExecutorTests
         public ProcessLaunchConfig? LastConfig { get; private set; }
 
         public Task<ProcessResult> RunAsync(
-            ProcessLaunchConfig config, CancellationToken ct = default, bool waitForExit = true)
+            ProcessLaunchConfig config, bool waitForExit = true, CancellationToken ct = default)
         {
             LastConfig = config;
             return Task.FromResult(new ProcessResult { ExitCode = 0 });
@@ -79,8 +79,6 @@ public class LaunchExecutorTests
         IJavaRuntimeService? javaService = null,
         RecordingLauncher? launcher = null,
         IShellCommandRunner? shellRunner = null,
-        string? preLaunchCommand = null,
-        string? postExitCommand = null,
         ILaunchTierStrategies? withTierStrategies = null)
     {
         var java = javaService ?? CreateJavaService("/usr/bin/java");
@@ -90,15 +88,15 @@ public class LaunchExecutorTests
             shellRunner ?? Substitute.For<IShellCommandRunner>(),
             new PlaceholderResolver(),
             new TraitApplier(),
-            withTierStrategies ?? LaunchTierStrategies.CreateDefault(),
-            new PathsConfig(),
-            preLaunchCommand: preLaunchCommand,
-            postExitCommand: postExitCommand);
+            withTierStrategies ?? LaunchTierStrategies.CreateDefault());
     }
 
     private static IJavaRuntimeService CreateJavaService(string javaPath)
     {
         var java = Substitute.For<IJavaRuntimeService>();
+        java.InspectAsync(
+                Arg.Any<string>(), Arg.Any<JavaRequirement>(), Arg.Any<CancellationToken>())
+            .Returns(call => new JavaRuntimeResolution { JavaPath = call.ArgAt<string>(0) });
         java.LocateAsync(Arg.Any<JavaRequirement>(), Arg.Any<CancellationToken>())
             .Returns(new JavaRuntimeResolution { JavaPath = javaPath });
         java.ResolveAsync(Arg.Any<JavaRequirement>(), Arg.Any<PathsConfig>(),
@@ -111,18 +109,27 @@ public class LaunchExecutorTests
     // ── Java step ───────────────────────────────────────────────
 
     [Fact]
-    public async Task ExplicitJavaPath_InContext_IsUsedWithoutLocating()
+    public async Task ExplicitJavaPath_IsInspectedWithoutDiscoveryOrInstallation()
     {
         var java = Substitute.For<IJavaRuntimeService>();
+        java.InspectAsync(
+                "/custom/java/bin/java",
+                Arg.Any<JavaRequirement>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new JavaRuntimeResolution { JavaPath = "/custom/java/bin/java" });
         var launcher = new RecordingLauncher();
         var executor = CreateExecutor(java, launcher);
 
         var profile = CreateProfile();
         var context = CreateContext(javaPath: "/custom/java/bin/java");
 
-        await executor.LaunchAsync(profile, context);
+        await executor.LaunchAsync(profile, context, new PathsConfig());
 
         launcher.LastConfig!.JavaPath.Should().Be("/custom/java/bin/java");
+        await java.Received(1).InspectAsync(
+            "/custom/java/bin/java",
+            Arg.Any<JavaRequirement>(),
+            Arg.Any<CancellationToken>());
         await java.DidNotReceive().LocateAsync(Arg.Any<JavaRequirement>(), Arg.Any<CancellationToken>());
         await java.DidNotReceive().ResolveAsync(
             Arg.Any<JavaRequirement>(), Arg.Any<PathsConfig>(),
@@ -137,7 +144,7 @@ public class LaunchExecutorTests
         var launcher = new RecordingLauncher();
         var executor = CreateExecutor(java, launcher);
 
-        await executor.LaunchAsync(CreateProfile(), CreateContext());
+        await executor.LaunchAsync(CreateProfile(), CreateContext(), new PathsConfig());
 
         launcher.LastConfig!.JavaPath.Should().Be("/usr/bin/java");
         await java.Received(1).LocateAsync(Arg.Any<JavaRequirement>(), Arg.Any<CancellationToken>());
@@ -159,7 +166,7 @@ public class LaunchExecutorTests
             JavaRequirement = new JavaRequirement { MajorVersions = [17] },
         };
 
-        await executor.LaunchAsync(profile, CreateContext());
+        await executor.LaunchAsync(profile, CreateContext(), new PathsConfig());
 
         launcher.LastConfig!.JavaPath.Should().Be("/opt/runtime/bin/java");
         await java.Received(1).ResolveAsync(
@@ -177,7 +184,7 @@ public class LaunchExecutorTests
         var launcher = new RecordingLauncher();
         var executor = CreateExecutor(java, launcher);
 
-        var act = () => executor.LaunchAsync(CreateProfile(), CreateContext());
+        var act = () => executor.LaunchAsync(CreateProfile(), CreateContext(), new PathsConfig());
 
         await act.Should().ThrowAsync<JavaRuntimeNotFoundException>();
         launcher.LastConfig.Should().BeNull();
@@ -201,7 +208,7 @@ public class LaunchExecutorTests
             ]);
         var context = CreateContext(clientJarPath: "/games/1.20.4.jar");
 
-        await executor.LaunchAsync(profile, context);
+        await executor.LaunchAsync(profile, context, new PathsConfig());
 
         launcher.LastConfig!.JvmArguments.Should().Contain(arg => arg == "-Dfoo=" + GetClasspath(context));
     }
@@ -216,7 +223,7 @@ public class LaunchExecutorTests
             tier: LaunchTier.ModLauncher,
             jvmArgs: ["${module_path}", "-Xmx2G"]);
 
-        await executor.LaunchAsync(profile, CreateContext());
+        await executor.LaunchAsync(profile, CreateContext(), new PathsConfig());
 
         launcher.LastConfig!.JvmArguments.Should().NotContain("${module_path}");
         launcher.LastConfig!.JvmArguments.Should().NotContain("-p");
@@ -251,7 +258,7 @@ public class LaunchExecutorTests
             Traits = new HashSet<string>(),
         };
 
-        await executor.LaunchAsync(profile, CreateContext());
+        await executor.LaunchAsync(profile, CreateContext(), new PathsConfig());
 
         launcher.LastConfig!.JvmArguments.Should().Contain("-p");
         launcher.LastConfig!.JvmArguments.Should().NotContain("${classpath}");
@@ -269,8 +276,8 @@ public class LaunchExecutorTests
         var profile = CreateProfile(jvmArgs: ["-Xmx2G", "${classpath}"]);
         var context = CreateContext();
 
-        var printed = executor.BuildCommandLine(profile, context);
-        var launched = await executor.LaunchAsync(profile, context);
+        var printed = await executor.BuildCommandLineAsync(profile, context);
+        var launched = await executor.LaunchAsync(profile, context, new PathsConfig());
 
         launched.ExitCode.Should().Be(0);
         printed.Should().Be(launcher.BuildCommandLine(launcher.LastConfig!));
@@ -285,12 +292,39 @@ public class LaunchExecutorTests
         shellRunner.RunAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new ProcessResult { ExitCode = 1 });
         var launcher = new RecordingLauncher();
-        var executor = CreateExecutor(launcher: launcher, shellRunner: shellRunner, preLaunchCommand: "check");
+        var executor = CreateExecutor(launcher: launcher, shellRunner: shellRunner);
 
-        var act = () => executor.LaunchAsync(CreateProfile(), CreateContext());
+        var act = () => executor.LaunchAsync(CreateProfile(), CreateContext(), new PathsConfig(),
+            new LaunchOptions { PreLaunchCommand = "check" });
 
         await act.Should().ThrowAsync<InvalidOperationException>();
         launcher.LastConfig.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PreLaunchHook_ComesFromPerCallOptions()
+    {
+        var shellRunner = Substitute.For<IShellCommandRunner>();
+        shellRunner.RunAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new ProcessResult { ExitCode = 0 });
+        var executor = CreateExecutor(shellRunner: shellRunner);
+
+        await executor.LaunchAsync(CreateProfile(), CreateContext(), new PathsConfig(),
+            new LaunchOptions { PreLaunchCommand = "pre-hook" });
+
+        await shellRunner.Received(1).RunAsync("pre-hook", "/games", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task NoOptions_SkipsPreLaunchHook()
+    {
+        var shellRunner = Substitute.For<IShellCommandRunner>();
+        var executor = CreateExecutor(shellRunner: shellRunner);
+
+        await executor.LaunchAsync(CreateProfile(), CreateContext(), new PathsConfig());
+
+        await shellRunner.DidNotReceive().RunAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -299,9 +333,10 @@ public class LaunchExecutorTests
         var shellRunner = Substitute.For<IShellCommandRunner>();
         shellRunner.RunAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new ProcessResult { ExitCode = 0 });
-        var executor = CreateExecutor(shellRunner: shellRunner, postExitCommand: "cleanup");
+        var executor = CreateExecutor(shellRunner: shellRunner);
 
-        await executor.LaunchAsync(CreateProfile(), CreateContext(), waitForExit: true);
+        await executor.LaunchAsync(CreateProfile(), CreateContext(), new PathsConfig(),
+            new LaunchOptions { PostExitCommand = "cleanup" }, waitForExit: true);
 
         await shellRunner.Received(1).RunAsync("cleanup", "/games", Arg.Any<CancellationToken>());
     }
@@ -312,9 +347,10 @@ public class LaunchExecutorTests
         var shellRunner = Substitute.For<IShellCommandRunner>();
         shellRunner.RunAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new ProcessResult { ExitCode = 0 });
-        var executor = CreateExecutor(shellRunner: shellRunner, postExitCommand: "cleanup");
+        var executor = CreateExecutor(shellRunner: shellRunner);
 
-        await executor.LaunchAsync(CreateProfile(), CreateContext(), waitForExit: false);
+        await executor.LaunchAsync(CreateProfile(), CreateContext(), new PathsConfig(),
+            new LaunchOptions { PostExitCommand = "cleanup" }, waitForExit: false);
 
         await shellRunner.DidNotReceive().RunAsync("cleanup", Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
@@ -325,15 +361,15 @@ public class LaunchExecutorTests
     public async Task CustomTierStrategies_AreHonoured()
     {
         var custom = Substitute.For<ILaunchTierStrategies>();
-        custom.For(LaunchTier.Vanilla)
+        custom.Resolve(LaunchTier.Vanilla)
             .Returns(new VanillaTierStrategy());
 
         var launcher = new RecordingLauncher();
         var executor = CreateExecutor(launcher: launcher, withTierStrategies: custom);
 
-        await executor.LaunchAsync(CreateProfile(), CreateContext());
+        await executor.LaunchAsync(CreateProfile(), CreateContext(), new PathsConfig());
 
-        custom.Received(1).For(LaunchTier.Vanilla);
+        custom.Received(1).Resolve(LaunchTier.Vanilla);
     }
 
     private static string GetClasspath(PlaceholderContext context)

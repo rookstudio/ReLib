@@ -61,6 +61,29 @@ public class PlaceholderResolverTests
     }
 
     [Fact]
+    public void Resolve_ClientId_AbsentResolvesToEmptyNotLiteral()
+    {
+        // Every 1.13+ manifest declares --clientId ${clientid}; an offline account supplies none.
+        // The token must collapse to an empty string, never reach the JVM as literal "${clientid}".
+        var result = _resolver.Resolve("--clientId ${clientid}", CreateContext());
+
+        result.Should().Be("--clientId ");
+    }
+
+    [Fact]
+    public void Resolve_ClientId_PresentSubstitutesFieldValue()
+    {
+        var ctx = CreateContext() with
+        {
+            Player = CreateContext().Player with { ClientId = "abc123" },
+        };
+
+        var result = _resolver.Resolve("--clientId ${clientid}", ctx);
+
+        result.Should().Be("--clientId abc123");
+    }
+
+    [Fact]
     public void ResolveAll_ListWithMix_AllResolved()
     {
         var ctx = CreateContext();
@@ -92,6 +115,7 @@ public class PlaceholderResolverTests
         _resolver.Resolve("${auth_session}", ctx);
         _resolver.Resolve("${user_type}", ctx);
         _resolver.Resolve("${user_properties}", ctx);
+        _resolver.Resolve("${clientid}", ctx);
         _resolver.Resolve("${version_name}", ctx);
         _resolver.Resolve("${version_type}", ctx);
         _resolver.Resolve("${game_directory}", ctx);
@@ -124,6 +148,36 @@ public class PlaceholderResolverTests
         result.Should().Contain("--version 1.20.4");
         result.Should().Contain("--gameDir /games/minecraft");
         result.Should().Contain("--assetsDir /games/minecraft/assets");
+    }
+
+    /// <summary>Every Minecraft up to 1.7.2 writes <c>--assetsDir ${game_assets}</c> in its
+    /// minecraftArguments; <c>${assets_root}</c> only appears from 1.7.10 on. An unresolved
+    /// <c>${game_assets}</c> reaches the JVM as a literal directory name and the whole legacy tier
+    /// launches without sounds, music or language files.</summary>
+    [Theory]
+    // 1.2.5 through 1.5.2 (asset index "pre-1.6")
+    [InlineData("${auth_player_name} ${auth_session} --gameDir ${game_directory} --assetsDir ${game_assets}")]
+    // 1.6.4 (asset index "legacy")
+    [InlineData("--username ${auth_player_name} --session ${auth_session} --version ${version_name} "
+              + "--gameDir ${game_directory} --assetsDir ${game_assets}")]
+    // 1.7.2 (asset index "legacy", token-based auth)
+    [InlineData("--username ${auth_player_name} --version ${version_name} --gameDir ${game_directory} "
+              + "--assetsDir ${game_assets} --uuid ${auth_uuid} --accessToken ${auth_access_token}")]
+    public void ResolveLegacy_PreAssetsRootArguments_ResolveGameAssets(string minecraftArguments)
+    {
+        var result = _resolver.ResolveLegacy(minecraftArguments, CreateContext());
+
+        result.Should().Contain("--assetsDir /games/minecraft/assets");
+        result.Should().NotContain("${", "no placeholder may reach the JVM unresolved");
+    }
+
+    [Fact]
+    public void Resolve_GameAssets_IsAnAliasOfAssetsRoot()
+    {
+        var ctx = CreateContext();
+
+        _resolver.Resolve("${game_assets}", ctx)
+            .Should().Be(_resolver.Resolve("${assets_root}", ctx));
     }
 
     [Fact]

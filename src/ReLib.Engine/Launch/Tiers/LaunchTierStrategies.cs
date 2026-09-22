@@ -7,7 +7,7 @@ namespace ReLib.Engine.Launch.Tiers;
 /// Holds the built-in strategies as an explicit tier → strategy table — a tier is mapped to
 /// behavior, not to a class per enum value — and lets callers override or extend the set
 /// (e.g. a new loader family) without touching the executor.</summary>
-public sealed class LaunchTierStrategies : ILaunchTierStrategies
+internal sealed class LaunchTierStrategies : ILaunchTierStrategies
 {
     private readonly IReadOnlyDictionary<LaunchTier, ILaunchTierStrategy> _byTier;
 
@@ -35,7 +35,7 @@ public sealed class LaunchTierStrategies : ILaunchTierStrategies
     public static LaunchTierStrategies CreateDefault() => new(DefaultTable);
 
     /// <summary>Resolve the strategy for a tier, or throw if none is registered.</summary>
-    public ILaunchTierStrategy For(LaunchTier tier) =>
+    public ILaunchTierStrategy Resolve(LaunchTier tier) =>
         _byTier.TryGetValue(tier, out var strategy)
             ? strategy
             : throw new InvalidOperationException($"No launch strategy registered for tier '{tier}'.");

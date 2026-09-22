@@ -1,6 +1,10 @@
+using System.Formats.Tar;
+using System.IO.Compression;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using FluentAssertions;
+using ReLib.Engine.Abstractions.Java;
 using ReLib.Engine.Installer;
 using ReLib.Engine.Java.Models;
 using ReLib.Engine.Java.Sources;
@@ -8,58 +12,252 @@ using ReLib.Meta.Abstractions.Profiles;
 
 namespace ReLib.Engine.Java.Tests;
 
-public class AdoptiumJavaRuntimeSourceTests
+public class AdoptiumJavaRuntimeSourceTests : IDisposable
 {
-    private static readonly PathsConfig TestPaths = new()
-    {
-        RuntimeDirectory = Path.Combine(Path.GetTempPath(), "relib-test-runtime"),
-    };
+    private const string PackageName = "OpenJDK17U-jre_x64_linux_hotspot_17.0.19_10.tar.gz";
+    private const string DownloadUrl = "https://example.com/jdk.tar.gz";
 
-    private static readonly JavaRequirement Java17 = new()
-    {
-        MajorVersions = [17],
-    };
+    private const string Api17 =
+        "https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jre&os=linux&vendor=eclipse";
+    private const string Api21 =
+        "https://api.adoptium.net/v3/assets/latest/21/hotspot?architecture=x64&image_type=jre&os=linux&vendor=eclipse";
+    private const string Api25 =
+        "https://api.adoptium.net/v3/assets/latest/25/hotspot?architecture=x64&image_type=jre&os=linux&vendor=eclipse";
+
+    /// <summary>A real, extractable tar.gz carrying a <c>bin/java</c> under a root directory,
+    /// exactly the shape Adoptium ships. Built once so its digest is stable within a run.</summary>
+    private static readonly byte[] RuntimeArchive = CreateJavaRuntimeTarGz();
+
+    /// <summary>The digest of the bytes the fake handler actually serves. Computed rather than
+    /// pasted: a hardcoded literal drifts the moment the fixture archive changes and turns a
+    /// working verifier into a red test.</summary>
+    private static readonly string RuntimeArchiveSha256 =
+        Convert.ToHexString(SHA256.HashData(RuntimeArchive)).ToLowerInvariant();
+
+    private readonly PathsConfig _paths;
+
+    private readonly JavaRequirement _java17 = new() { MajorVersions = [17] };
 
     public AdoptiumJavaRuntimeSourceTests()
     {
-        // Ensure clean test directory
-        if (Directory.Exists(TestPaths.GetRuntimePath()))
-            Directory.Delete(TestPaths.GetRuntimePath(), recursive: true);
+        // A directory per test instance: the source writes real files, and a path shared with
+        // another test class would make the suite order-dependent.
+        _paths = new PathsConfig
+        {
+            RuntimeDirectory = Path.Combine(
+                Path.GetTempPath(), "relib-adoptium-tests", Guid.NewGuid().ToString("N")),
+        };
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_paths.GetRuntimePath()))
+                Directory.Delete(_paths.GetRuntimePath(), recursive: true);
+        }
+        catch
+        {
+            // Best effort — a leaked temp directory must not fail a green suite.
+        }
+
+        GC.SuppressFinalize(this);
+    }
+
+    private string InstallDirFor(int major) =>
+        Path.Combine(_paths.GetRuntimePath(), $"adoptium-java-{major}");
+
+    // ── Happy path ───────────────────────────────────────────
+
+    [Fact]
+    public async Task DescribeAsync_ReturnsArchivePlanWithoutDownloadingOrWriting()
+    {
+        var handler = new MockHttpHandler();
+        handler.SetResponse(Api17, JsonSerializer.Serialize(CreateSampleAsset(RuntimeArchiveSha256)));
+        using var http = new HttpClient(handler);
+        var source = new AdoptiumJavaRuntimeSource(http);
+
+        var plan = await source.DescribeAsync(_java17);
+
+        plan.Should().NotBeNull();
+        plan!.Provider.Should().Be("adoptium");
+        plan.RuntimeId.Should().Be("jdk-17.0.19+10");
+        plan.MajorVersion.Should().Be(17);
+        plan.ExecutablePath.Should().Be(
+            OperatingSystem.IsWindows() ? "bin/java.exe" : "bin/java");
+        plan.Recipe.Should().BeEquivalentTo(new JavaRuntimeTreeRecipe
+        {
+            Kind = JavaRuntimeTreeRecipeKind.TarGzip,
+            StripLeadingPathComponents = 1,
+        });
+        plan.Artifacts.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new JavaRuntimeArtifact
+            {
+                Url = DownloadUrl,
+                DigestAlgorithm = JavaRuntimeDigestAlgorithm.Sha256,
+                Digest = RuntimeArchiveSha256,
+                Size = RuntimeArchive.Length,
+                RelativePath = PackageName,
+            });
+        handler.RequestedUrls.Should().Equal(Api17);
+        Directory.Exists(_paths.GetRuntimePath()).Should().BeFalse();
     }
 
     [Fact]
-    public async Task TryInstallAsync_ApiReturnsValidAsset_DownloadsAndExtracts_ReturnsJavaPath()
+    public async Task DescribeAsync_MissingDigest_RefusesUnverifiedRuntime()
     {
-        // Arrange: mock API returning a valid Adoptium asset
-        var apiResponse = CreateSampleAsset("linux", "x64", "jre");
-        var handler = new MockHttpHandler(
-            "https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jre&os=linux&vendor=eclipse",
-            JsonSerializer.Serialize(apiResponse));
-
-        // For the archive download, return content (will fail extraction but that's expected)
-        handler.SetResponse("https://example.com/jdk.tar.gz", "dummy-content");
-
-        var http = new HttpClient(handler);
+        var handler = new MockHttpHandler();
+        handler.SetResponse(Api17, JsonSerializer.Serialize(CreateSampleAsset(checksum: null)));
+        using var http = new HttpClient(handler);
         var source = new AdoptiumJavaRuntimeSource(http);
 
-        // Act
-        var javaPath = await source.TryInstallAsync(Java17, TestPaths);
+        var act = () => source.DescribeAsync(_java17);
 
-        // Assert
-        // The download will succeed but extraction will fail → returns null
-        javaPath.Should().BeNull();
+        await act.Should().ThrowAsync<InvalidDataException>().WithMessage("*SHA-256*");
+        handler.RequestedUrls.Should().Equal(Api17);
     }
+
+    [Fact]
+    public async Task DescribeAsync_UnsupportedMajor_DoesNotReachNetwork()
+    {
+        var handler = new MockHttpHandler();
+        using var http = new HttpClient(handler);
+        var source = new AdoptiumJavaRuntimeSource(http);
+
+        var plan = await source.DescribeAsync(new JavaRequirement { MajorVersions = [6] });
+
+        plan.Should().BeNull();
+        handler.RequestedUrls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DescribeAsync_Cancellation_Propagates()
+    {
+        var handler = new MockHttpHandler();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        handler.SetResponse(Api17, JsonSerializer.Serialize(CreateSampleAsset(RuntimeArchiveSha256)));
+        using var http = new HttpClient(handler);
+        var source = new AdoptiumJavaRuntimeSource(http);
+
+        var act = () => source.DescribeAsync(_java17, cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task TryInstallAsync_ChecksumMatches_ExtractsAndReturnsJavaPath()
+    {
+        var handler = new MockHttpHandler();
+        handler.SetResponse(Api17, JsonSerializer.Serialize(CreateSampleAsset(RuntimeArchiveSha256)));
+        handler.SetBinaryResponse(DownloadUrl, RuntimeArchive);
+
+        using var http = new HttpClient(handler);
+        var source = new AdoptiumJavaRuntimeSource(http);
+
+        var javaPath = await source.TryInstallAsync(_java17, _paths);
+
+        javaPath.Should().NotBeNull();
+        File.Exists(javaPath).Should().BeTrue("the extracted java binary is what the path points at");
+        Path.GetFileNameWithoutExtension(javaPath).Should().Be("java");
+
+        // The archive is scratch space, not part of the installation.
+        File.Exists(Path.Combine(InstallDirFor(17), PackageName)).Should().BeFalse();
+        File.Exists(Path.Combine(InstallDirFor(17), PackageName + ".part")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TryInstallAsync_ChecksumCasingDiffers_StillInstalls()
+    {
+        // Adoptium publishes lowercase hex; Convert.ToHexString produces uppercase. A verifier
+        // that compared ordinally would reject every real download.
+        var handler = new MockHttpHandler();
+        handler.SetResponse(
+            Api17, JsonSerializer.Serialize(CreateSampleAsset(RuntimeArchiveSha256.ToUpperInvariant())));
+        handler.SetBinaryResponse(DownloadUrl, RuntimeArchive);
+
+        using var http = new HttpClient(handler);
+        var source = new AdoptiumJavaRuntimeSource(http);
+
+        var javaPath = await source.TryInstallAsync(_java17, _paths);
+
+        javaPath.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task TryInstallAsync_ApiPublishedNoChecksum_InstallsUnverified()
+    {
+        // package.checksum is not a guaranteed v3 field. Refusing to install would break setups
+        // that work today, so the source proceeds and logs instead.
+        var handler = new MockHttpHandler();
+        handler.SetResponse(Api17, JsonSerializer.Serialize(CreateSampleAsset(checksum: null)));
+        handler.SetBinaryResponse(DownloadUrl, RuntimeArchive);
+
+        using var http = new HttpClient(handler);
+        var source = new AdoptiumJavaRuntimeSource(http);
+
+        var javaPath = await source.TryInstallAsync(_java17, _paths);
+
+        javaPath.Should().NotBeNull();
+    }
+
+    // ── Verification failures ────────────────────────────────
+
+    [Fact]
+    public async Task TryInstallAsync_ChecksumMismatch_ThrowsAndLeavesNothingBehind()
+    {
+        var handler = new MockHttpHandler();
+        handler.SetResponse(Api17, JsonSerializer.Serialize(CreateSampleAsset(new string('a', 64))));
+        handler.SetBinaryResponse(DownloadUrl, RuntimeArchive);
+
+        using var http = new HttpClient(handler);
+        var source = new AdoptiumJavaRuntimeSource(http);
+
+        var act = async () => await source.TryInstallAsync(_java17, _paths);
+
+        (await act.Should().ThrowAsync<InvalidDataException>())
+            .WithMessage($"*{PackageName}*")
+            .WithMessage($"*{RuntimeArchiveSha256}*");
+
+        // Nothing that failed verification may survive for a later run to pick up and extract.
+        Directory.Exists(InstallDirFor(17)).Should()
+            .BeFalse("an unverified archive must not be left where the extractor would find it");
+    }
+
+    [Fact]
+    public async Task TryInstallAsync_ChecksumMismatch_DoesNotFallThroughToNextMajorVersion()
+    {
+        // A bad digest means the bytes are not the bytes Adoptium published — another major
+        // version does not fix that, so it must propagate rather than read as "unavailable".
+        var handler = new MockHttpHandler();
+        handler.SetResponse(Api21, JsonSerializer.Serialize(CreateSampleAsset(new string('b', 64))));
+        handler.SetResponse(Api17, JsonSerializer.Serialize(CreateSampleAsset(RuntimeArchiveSha256)));
+        handler.SetBinaryResponse(DownloadUrl, RuntimeArchive);
+
+        using var http = new HttpClient(handler);
+        var source = new AdoptiumJavaRuntimeSource(http);
+
+        var act = async () => await source.TryInstallAsync(
+            new JavaRequirement { MajorVersions = [21, 17] }, _paths);
+
+        await act.Should().ThrowAsync<InvalidDataException>();
+
+        handler.RequestedUrls.Should().NotContain(
+            Api17, "the mismatch must abort the whole install, not demote it to a fallback");
+    }
+
+    // ── API failures ─────────────────────────────────────────
 
     [Fact]
     public async Task TryInstallAsync_ApiReturnsEmpty_ReturnsNull()
     {
-        var handler = new MockHttpHandler(
-            "https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jre&os=linux&vendor=eclipse",
-            "[]");
-        var http = new HttpClient(handler);
+        var handler = new MockHttpHandler();
+        handler.SetResponse(Api17, "[]");
+
+        using var http = new HttpClient(handler);
         var source = new AdoptiumJavaRuntimeSource(http);
 
-        var javaPath = await source.TryInstallAsync(Java17, TestPaths);
+        var javaPath = await source.TryInstallAsync(_java17, _paths);
 
         javaPath.Should().BeNull();
     }
@@ -67,13 +265,13 @@ public class AdoptiumJavaRuntimeSourceTests
     [Fact]
     public async Task TryInstallAsync_ApiReturns404_ReturnsNull()
     {
-        var handler = new MockHttpHandler(
-            "https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jre&os=linux&vendor=eclipse",
-            null, HttpStatusCode.NotFound);
-        var http = new HttpClient(handler);
+        var handler = new MockHttpHandler();
+        handler.SetResponse(Api17, null, HttpStatusCode.NotFound);
+
+        using var http = new HttpClient(handler);
         var source = new AdoptiumJavaRuntimeSource(http);
 
-        var javaPath = await source.TryInstallAsync(Java17, TestPaths);
+        var javaPath = await source.TryInstallAsync(_java17, _paths);
 
         javaPath.Should().BeNull();
     }
@@ -85,87 +283,111 @@ public class AdoptiumJavaRuntimeSourceTests
         {
             new() { Vendor = "eclipse", Version = new AdoptiumVersion { Major = 17 } },
         };
-        var handler = new MockHttpHandler(
-            "https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jre&os=linux&vendor=eclipse",
-            JsonSerializer.Serialize(apiResponse));
-        var http = new HttpClient(handler);
+        var handler = new MockHttpHandler();
+        handler.SetResponse(Api17, JsonSerializer.Serialize(apiResponse));
+
+        using var http = new HttpClient(handler);
         var source = new AdoptiumJavaRuntimeSource(http);
 
-        var javaPath = await source.TryInstallAsync(Java17, TestPaths);
+        var javaPath = await source.TryInstallAsync(_java17, _paths);
 
         javaPath.Should().BeNull();
     }
 
     [Fact]
-    public async Task TryInstallAsync_RequirementWithMultipleVersions_TriesInOrder()
+    public async Task TryInstallAsync_DownloadUnreachable_ReturnsNull()
     {
-        // First version (21) returns 404, second (17) succeeds
-        var apiResponse = CreateSampleAsset("linux", "x64", "jre");
+        // The API answered but the CDN did not: that really is "this version is unavailable".
         var handler = new MockHttpHandler();
-        // Version 21: 404
-        handler.SetResponse(
-            "https://api.adoptium.net/v3/assets/latest/21/hotspot?architecture=x64&image_type=jre&os=linux&vendor=eclipse",
-            null, HttpStatusCode.NotFound);
-        // Version 17: success (but download won't have real java binary)
-        handler.SetResponse(
-            "https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jre&os=linux&vendor=eclipse",
-            JsonSerializer.Serialize(apiResponse));
+        handler.SetResponse(Api17, JsonSerializer.Serialize(CreateSampleAsset(RuntimeArchiveSha256)));
 
-        var http = new HttpClient(handler);
+        using var http = new HttpClient(handler);
         var source = new AdoptiumJavaRuntimeSource(http);
 
-        var requirement = new JavaRequirement { MajorVersions = [21, 17] };
-        var javaPath = await source.TryInstallAsync(requirement, TestPaths);
+        var javaPath = await source.TryInstallAsync(_java17, _paths);
 
-        // Archive download would fail for version 17 since no mock for download URL
         javaPath.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TryInstallAsync_ExtractionCancelled_PropagatesAndCleansInstallDirectory()
+    {
+        var handler = new MockHttpHandler();
+        handler.SetResponse(Api17, JsonSerializer.Serialize(CreateSampleAsset(RuntimeArchiveSha256)));
+        handler.SetBinaryResponse(DownloadUrl, RuntimeArchive);
+        using var cts = new CancellationTokenSource();
+        handler.AfterBinaryResponse = cts.Cancel;
+
+        using var http = new HttpClient(handler);
+        var source = new AdoptiumJavaRuntimeSource(http);
+
+        var act = () => source.TryInstallAsync(_java17, _paths, ct: cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        Directory.Exists(InstallDirFor(17)).Should().BeFalse();
+    }
+
+    // ── Version selection ────────────────────────────────────
+
+    [Fact]
+    public async Task TryInstallAsync_RequirementWithMultipleVersions_TriesInOrder()
+    {
+        var handler = new MockHttpHandler();
+        handler.SetResponse(Api21, null, HttpStatusCode.NotFound);
+        handler.SetResponse(Api17, JsonSerializer.Serialize(CreateSampleAsset(RuntimeArchiveSha256)));
+        handler.SetBinaryResponse(DownloadUrl, RuntimeArchive);
+
+        using var http = new HttpClient(handler);
+        var source = new AdoptiumJavaRuntimeSource(http);
+
+        var javaPath = await source.TryInstallAsync(
+            new JavaRequirement { MajorVersions = [21, 17] }, _paths);
+
+        javaPath.Should().NotBeNull();
+        handler.RequestedUrls.Should().ContainInOrder(Api21, Api17);
     }
 
     [Fact]
     public async Task TryInstallAsync_NoMatchingVersions_ReturnsNull()
     {
         var handler = new MockHttpHandler();
-        var http = new HttpClient(handler);
+        using var http = new HttpClient(handler);
         var source = new AdoptiumJavaRuntimeSource(http, new AdoptiumJavaSourceOptions
         {
             SupportedMajorVersions = new HashSet<int> { 17, 21 },
         });
 
-        var requirement = new JavaRequirement { MajorVersions = [8] };
-        var javaPath = await source.TryInstallAsync(requirement, TestPaths);
+        var javaPath = await source.TryInstallAsync(
+            new JavaRequirement { MajorVersions = [8] }, _paths);
 
         javaPath.Should().BeNull();
+        handler.RequestedUrls.Should().BeEmpty("an unsupported major must not reach the network");
     }
 
     [Fact]
     public async Task TryInstallAsync_EmptyRequirement_TriesAllSupportedDescending()
     {
-        // Should try 25, then 21, then 17 (supported in desc order)
-        // First one (25) returns 404 to test fallthrough
         var handler = new MockHttpHandler();
-        handler.SetResponse(
-            "https://api.adoptium.net/v3/assets/latest/25/hotspot?architecture=x64&image_type=jre&os=linux&vendor=eclipse",
-            null, HttpStatusCode.NotFound);
-        handler.SetResponse(
-            "https://api.adoptium.net/v3/assets/latest/21/hotspot?architecture=x64&image_type=jre&os=linux&vendor=eclipse",
-            null, HttpStatusCode.NotFound);
+        handler.SetResponse(Api25, null, HttpStatusCode.NotFound);
+        handler.SetResponse(Api21, null, HttpStatusCode.NotFound);
+        handler.SetResponse(Api17, JsonSerializer.Serialize(CreateSampleAsset(RuntimeArchiveSha256)));
+        handler.SetBinaryResponse(DownloadUrl, RuntimeArchive);
 
-        var http = new HttpClient(handler);
+        using var http = new HttpClient(handler);
         var source = new AdoptiumJavaRuntimeSource(http, new AdoptiumJavaSourceOptions
         {
             SupportedMajorVersions = new HashSet<int> { 25, 21, 17 },
         });
 
-        var requirement = new JavaRequirement();
-        var javaPath = await source.TryInstallAsync(requirement, TestPaths);
+        var javaPath = await source.TryInstallAsync(new JavaRequirement(), _paths);
 
-        // Both 25 and 21 returned 404, 17 not mocked → returns null
-        javaPath.Should().BeNull();
+        javaPath.Should().NotBeNull();
+        handler.RequestedUrls.Should().ContainInOrder(Api25, Api21, Api17);
     }
 
     // ── Helpers ──────────────────────────────────────────────
 
-    private static List<AdoptiumAsset> CreateSampleAsset(string os, string arch, string imageType)
+    private static List<AdoptiumAsset> CreateSampleAsset(string? checksum)
     {
         return
         [
@@ -175,16 +397,16 @@ public class AdoptiumJavaRuntimeSourceTests
                 ReleaseName = "jdk-17.0.19+10",
                 Binary = new AdoptiumBinary
                 {
-                    Os = os,
-                    Architecture = arch,
-                    ImageType = imageType,
+                    Os = "linux",
+                    Architecture = "x64",
+                    ImageType = "jre",
                     JvmImpl = "hotspot",
                     Package = new AdoptiumPackage
                     {
-                        Link = "https://example.com/jdk.tar.gz",
-                        Checksum = "abc123",
-                        Name = "OpenJDK17U-jre_x64_linux_hotspot_17.0.19_10.tar.gz",
-                        Size = 100000,
+                        Link = DownloadUrl,
+                        Checksum = checksum,
+                        Name = PackageName,
+                        Size = RuntimeArchive.Length,
                     },
                 },
                 Version = new AdoptiumVersion
@@ -199,67 +421,63 @@ public class AdoptiumJavaRuntimeSourceTests
         ];
     }
 
-    /// <summary>Create a minimal valid tar.gz archive containing one empty file.</summary>
-    private static byte[] CreateMinimalTarGz()
+    /// <summary>Build a tar.gz shaped like an Adoptium release: every entry under a single root
+    /// directory the extractor is expected to strip, with a <c>bin/java</c> for the binary finder
+    /// to land on. Both <c>java</c> and <c>java.exe</c> are present so the fixture works on every
+    /// platform the suite runs on.</summary>
+    private static byte[] CreateJavaRuntimeTarGz()
     {
-        // This creates a tar.gz with a single empty file "test.txt"
-        // This is a minimal valid tar.gz — cross-verified to extract on all platforms
+        const string root = "jdk-17.0.19+10/";
+        const UnixFileMode executable =
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+            UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+            UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+
         using var ms = new MemoryStream();
-        using (var gz = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+        using (var gz = new GZipStream(ms, CompressionLevel.Optimal, leaveOpen: true))
+        using (var tar = new TarWriter(gz, TarEntryFormat.Pax, leaveOpen: true))
         {
-            // Write a minimal tar with one file entry
-            var header = new byte[512];
-            // Name (100 bytes)
-            "test.txt".ToCharArray().CopyTo(header, 0);
-            // Mode (8 bytes) - 644 octal
-            "000644 ".ToCharArray().CopyTo(header, 100);
-            // UID (8 bytes)
-            "0000000 ".ToCharArray().CopyTo(header, 108);
-            // GID (8 bytes)
-            "0000000 ".ToCharArray().CopyTo(header, 116);
-            // Size (12 bytes) - 0 for empty file
-            "00000000000 ".ToCharArray().CopyTo(header, 124);
-            // Mtime (12 bytes)
-            "00000000000 ".ToCharArray().CopyTo(header, 136);
-            // Checksum (8 bytes) - placeholder, we'll calculate
-            "        ".ToCharArray().CopyTo(header, 148);
-            // Type flag - '0' for regular file
-            header[156] = (byte)'0';
-            // Link name (100 bytes) - empty
+            tar.WriteEntry(new PaxTarEntry(TarEntryType.Directory, root));
+            tar.WriteEntry(new PaxTarEntry(TarEntryType.Directory, root + "bin/"));
 
-            // Calculate checksum (sum of all bytes in header)
-            var checksum = 0;
-            for (var i = 0; i < 512; i++)
-                checksum += header[i];
-            // Put checksum in the checksum field (octal, 6 digits + null + space)
-            var checksumStr = Convert.ToString(checksum, 8).PadLeft(6, '0') + "\0 ";
-            checksumStr.ToCharArray().CopyTo(header, 148);
+            foreach (var name in new[] { root + "bin/java", root + "bin/java.exe" })
+            {
+                tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name)
+                {
+                    Mode = executable,
+                    DataStream = new MemoryStream("#!/bin/sh\nexit 0\n"u8.ToArray()),
+                });
+            }
 
-            gz.Write(header, 0, 512);
-            // End with two zero blocks (1024 bytes)
-            gz.Write(new byte[1024], 0, 1024);
+            tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, root + "release")
+            {
+                DataStream = new MemoryStream("JAVA_VERSION=\"17.0.19\"\n"u8.ToArray()),
+            });
         }
+
         return ms.ToArray();
     }
 
-    /// <summary>Mock HTTP handler that matches specific URLs or returns default.</summary>
+    /// <summary>Mock HTTP handler that matches exact URLs and records what was asked for.</summary>
     private sealed class MockHttpHandler : HttpMessageHandler
     {
-        private readonly Dictionary<string, (string? Content, HttpStatusCode StatusCode)> _responses = new();
-        private (string? Content, HttpStatusCode StatusCode) _default;
+        private readonly Dictionary<string, (byte[]? Content, HttpStatusCode StatusCode)> _responses = new();
+        private readonly List<string> _requested = [];
 
-        public MockHttpHandler(string? url = null, string? jsonContent = null, HttpStatusCode? statusCode = null)
-        {
-            _default = (null, HttpStatusCode.NotFound);
-            if (url != null)
-            {
-                var content = jsonContent;
-                var sc = statusCode ?? (jsonContent != null ? HttpStatusCode.OK : HttpStatusCode.NotFound);
-                _responses[url] = (content, sc);
-            }
-        }
+        /// <summary>Every URL the source requested, in order. Lets a test assert what was
+        /// <em>not</em> reached, which is how fall-through behaviour gets pinned.</summary>
+        public IReadOnlyList<string> RequestedUrls => _requested;
+
+        public Action? AfterBinaryResponse { get; set; }
 
         public void SetResponse(string url, string? content, HttpStatusCode statusCode = HttpStatusCode.OK)
+        {
+            _responses[url] = (
+                content == null ? null : System.Text.Encoding.UTF8.GetBytes(content),
+                statusCode);
+        }
+
+        public void SetBinaryResponse(string url, byte[] content, HttpStatusCode statusCode = HttpStatusCode.OK)
         {
             _responses[url] = (content, statusCode);
         }
@@ -268,19 +486,21 @@ public class AdoptiumJavaRuntimeSourceTests
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var url = request.RequestUri?.ToString() ?? "";
+            lock (_requested)
+                _requested.Add(url);
 
-            if (_responses.TryGetValue(url, out var response))
+            if (!_responses.TryGetValue(url, out var response))
+                response = (null, HttpStatusCode.NotFound);
+
+            var msg = new HttpResponseMessage(response.StatusCode);
+            if (response.Content != null)
             {
-                var msg = new HttpResponseMessage(response.StatusCode);
-                if (response.Content != null)
-                    msg.Content = new StringContent(response.Content);
-                return Task.FromResult(msg);
+                msg.Content = new ByteArrayContent(response.Content);
+                if (url == DownloadUrl)
+                    AfterBinaryResponse?.Invoke();
             }
 
-            var defaultMsg = new HttpResponseMessage(_default.StatusCode);
-            if (_default.Content != null)
-                defaultMsg.Content = new StringContent(_default.Content);
-            return Task.FromResult(defaultMsg);
+            return Task.FromResult(msg);
         }
     }
 }

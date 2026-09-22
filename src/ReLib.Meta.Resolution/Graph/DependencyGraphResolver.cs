@@ -6,7 +6,7 @@ using Internal;
 /// Resolves a dependency graph from a set of root components.
 /// Uses requires/recommends/suggests from each component to build a complete graph.
 /// </summary>
-public sealed class DependencyGraphResolver
+internal sealed class DependencyGraphResolver
 {
     private readonly IMetaSource _source;
     private readonly DependencyGraphResolverOptions _options;

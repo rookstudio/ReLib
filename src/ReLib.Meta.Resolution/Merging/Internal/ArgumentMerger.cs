@@ -24,8 +24,12 @@ internal static class ArgumentMerger
     /// evaluation by the ProfileMerger.
     ///
     /// Handles:
-    /// - LegacyArguments: flat string split by spaces, deduplicated by known flag keys,
-    ///   returned as a single RuledArgument with no rules.
+    /// - LegacyArguments: flat strings split by spaces, merged across <em>all</em> components
+    ///   into one shared token list so a known vanilla flag declared twice keeps a single
+    ///   occurrence whose value comes from the highest-order component. The merged list is
+    ///   emitted as one RuledArgument (no rules) at the position of the first component that
+    ///   declared legacy arguments, which keeps its ordering relative to tweakers and
+    ///   --launchTarget unchanged.
     /// - GameArguments: RuledArgument lists from each fragment, concatenated
     /// - JvmArguments: RuledArgument lists from each fragment, concatenated
     /// - Tweakers: each sends "--tweakClass" with the tweaker value (no rules)
@@ -38,23 +42,26 @@ internal static class ArgumentMerger
         var gameArgs = new List<RuledArgument>();
         var jvmArgs = new List<RuledArgument>();
 
-        // Track known flag positions for dedup: flag → position in gameArgs
+        // Track known flag positions for dedup: flag → position in legacyFlat.
+        // The position table and the token list it indexes into MUST span every component:
+        // a per-component list would leave the table pointing into a previous, already-emitted
+        // list, and every known flag a later component redeclared would be dropped instead of
+        // overriding — the exact opposite of "the highest-order component's value wins".
         var knownPositions = new Dictionary<string, int>(KnownVanillaFlags.Count);
+        var legacyFlat = new List<string>();
+        int? legacySlot = null;
 
         foreach (var component in sortedComponents)
         {
             var fragment = component.Fragment;
             if (fragment == null) continue;
 
-            // LegacyArguments: split and add as one RuledArgument with no rules
+            // LegacyArguments: accumulate into the shared flat list; emitted below.
             if (fragment.LegacyArguments != null)
             {
-                var flatArgs = new List<string>();
+                legacySlot ??= gameArgs.Count;
                 var parts = fragment.LegacyArguments.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                AddLegacyArgs(flatArgs, parts, knownPositions);
-
-                if (flatArgs.Count > 0)
-                    gameArgs.Add(RuledArgument.FromValues(flatArgs));
+                AddLegacyArgs(legacyFlat, parts, knownPositions);
             }
 
             // Structured game arguments (with rules preserved)
@@ -90,11 +97,20 @@ internal static class ArgumentMerger
             }
         }
 
+        if (legacySlot != null && legacyFlat.Count > 0)
+            gameArgs.Insert(legacySlot.Value, RuledArgument.FromValues(legacyFlat));
+
         return (gameArgs, jvmArgs);
     }
 
+    /// <summary>Append one component's flat <c>minecraftArguments</c> block into the shared
+    /// token list. A known vanilla flag already present has its value overwritten in place, so
+    /// the last component processed (highest Order) wins without moving the flag. Anything else
+    /// — an unknown flag, a bare positional token such as pre-1.6's
+    /// <c>${auth_player_name} ${auth_session}</c>, or a value following an unknown flag — is
+    /// appended in declaration order.</summary>
     private static void AddLegacyArgs(
-        List<string> gameArgs,
+        List<string> flat,
         string[] parts,
         Dictionary<string, int> knownPositions)
     {
@@ -109,21 +125,21 @@ internal static class ArgumentMerger
                 if (knownPositions.TryGetValue(flag, out var pos))
                 {
                     // Replace value (flag is at pos, value at pos+1)
-                    if (pos + 1 < gameArgs.Count)
-                        gameArgs[pos + 1] = parts[i + 1];
+                    if (pos + 1 < flat.Count)
+                        flat[pos + 1] = parts[i + 1];
                 }
                 else
                 {
-                    knownPositions[flag] = gameArgs.Count;
-                    gameArgs.Add(flag);
-                    gameArgs.Add(parts[i + 1]);
+                    knownPositions[flag] = flat.Count;
+                    flat.Add(flag);
+                    flat.Add(parts[i + 1]);
                 }
                 i++; // skip value
             }
             else
             {
                 // Non-vanilla flag or unknown: just append
-                gameArgs.Add(flag);
+                flat.Add(flag);
             }
         }
     }

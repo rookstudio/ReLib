@@ -1,0 +1,13 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib.Auth.Offline
+{
+    public sealed class OfflineAuthenticator : ReLib.Auth.Abstractions.IAuthenticator
+    {
+        public OfflineAuthenticator(string username, System.Guid? uuid = default) { }
+        public System.Threading.Tasks.Task<ReLib.Auth.Abstractions.AuthSession> AuthenticateAsync(ReLib.Auth.Abstractions.AuthenticateMode mode = 0, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<bool> HasValidSessionAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task LogoutAsync(System.Threading.CancellationToken ct = default) { }
+        public static System.Guid CreateOfflineUuid(string username) { }
+    }
+}

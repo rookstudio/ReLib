@@ -20,11 +20,22 @@ internal static class LibraryPathResolver
             return MavenPathToUrl(library.MavenBaseUrl, library.Name);
         // Native-only artifacts (jinput-platform, lwjgl-platform) have no main JAR URL.
         // This is valid — skip resolution.
-        if (library.Natives != null)
+        if (IsNativeOnly(library))
             return null;
-        throw new InvalidOperationException(
-            $"Cannot resolve URL for library {library.Name}: no Url or MavenBaseUrl and not a native-only artifact.");
+        // A library named only by a Maven coordinate — no explicit URL and no repository — resolves
+        // against the standard Mojang libraries host, which is what a bare coordinate means for a
+        // Minecraft library (see LibraryEntry.MavenBaseUrl). Vanilla manifests always carry a URL;
+        // loader metadata routinely gives coordinate-only entries expecting this default.
+        return MavenPathToUrl(MavenRepositories.LibrariesMinecraftNet, library.Name);
     }
+
+    /// <summary>True when the entry publishes no main artifact at all — it exists purely to
+    /// carry per-OS native classifiers (LWJGL 2.x <c>lwjgl-platform</c>, <c>jinput-platform</c>).
+    /// Such an entry must be skipped by the downloader (there is nothing to download) and must
+    /// stay off the classpath (the JAR it names is never written to disk). Both callers share
+    /// this predicate so the two paths cannot drift apart.</summary>
+    internal static bool IsNativeOnly(LibraryEntry library) =>
+        library.Natives != null && library.Url == null && library.MavenBaseUrl == null;
 
     internal static string ResolveLocalPath(LibraryEntry library, string librariesDir)
     {

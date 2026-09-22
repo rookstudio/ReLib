@@ -9,8 +9,8 @@ using ReLib.Engine.Abstractions.Install;
 using ReLib.Engine.Installer.UpdateTasks;
 
 /// <summary>Parallel download pipeline using TPL Dataflow.
-/// Two-stage: checker (SHA-1 + file existence) → downloader (HTTP + verify + post-tasks).</summary>
-public sealed class ParallelGameInstaller : IGameInstaller
+/// Two-stage: checker (digest + file existence) → downloader (HTTP + verify + post-tasks).</summary>
+internal sealed class ParallelGameInstaller : IGameInstaller
 {
     private readonly HttpClient _http;
     private readonly int _maxChecker;
@@ -56,9 +56,11 @@ public sealed class ParallelGameInstaller : IGameInstaller
     /// <summary>Bounded capacity of the download pipeline.</summary>
     public int BoundedCapacity => _boundedCapacity;
 
-    /// <summary>Install all files: check → download → verify → post-tasks, with progress.</summary>
+    /// <summary>Install all files: check → download → verify → post-tasks, with progress.
+    /// Per-call <paramref name="options"/> override the ctor defaults (0/absent = ctor values).</summary>
     public async Task InstallAsync(
         IEnumerable<GameFileEntry> files,
+        InstallOptions? options = null,
         IProgress<FileProgress>? fileProgress = null,
         IProgress<ByteProgress>? byteProgress = null,
         CancellationToken ct = default)
@@ -71,22 +73,45 @@ public sealed class ParallelGameInstaller : IGameInstaller
             return;
         }
 
-        _logger?.LogInformation("Installing {FileCount} files (checker={Checkers}, downloader={Downloaders})",
-            totalFiles, _maxChecker, _maxDownloader);
+        var checker = options?.MaxConcurrentTasks ?? 0;
+        if (checker <= 0)
+            checker = _maxChecker;
+        var downloader = options?.MaxConcurrentDownloads ?? 0;
+        if (downloader <= 0)
+            downloader = _maxDownloader;
+        var retries = options?.DownloadRetryCount ?? _maxRetries;
+
+        _logger?.LogInformation("Installing {FileCount} files (checker={Checkers}, downloader={Downloaders}, retries={Retries})",
+            totalFiles, checker, downloader, retries);
+
+        // Entries without a digest are downloaded on trust: a corrupted local copy is not detected
+        // as stale, so it is never repaired. Surface how many there are rather than staying silent.
+        var unverifiable = allFiles.Count(f => string.IsNullOrEmpty(f.Hash));
+        if (unverifiable > 0)
+        {
+            _logger?.LogDebug(
+                "{Unverifiable} of {FileCount} files carry no digest; their integrity is not verified",
+                unverifiable, totalFiles);
+        }
 
         // Report queued for every file
         foreach (var f in allFiles)
             fileProgress?.Report(new FileProgress(totalFiles, 0, f.Name));
 
         var completedFiles = 0;
-        var progressStorage = new ThreadLocal<ByteProgress>(() => new ByteProgress(0, 0));
+        // trackAllValues: the aggregate below reads .Values, which throws on a ThreadLocal
+        // constructed without it. Every test run before this flag existed never passed
+        // byteProgress, so the reading path was dead code — and a real caller with a byte
+        // progress bar hit InvalidOperationException at install completion instead.
+        using var progressStorage = new ThreadLocal<ByteProgress>(
+            () => new ByteProgress(0, 0), trackAllValues: true);
 
         // Build pipeline: TransformBlock (checker) → ActionBlock (downloader)
         var checkBlock = new TransformBlock<GameFileEntry, (GameFileEntry, bool)>(
             file => Task.FromResult((file, NeedUpdate(file))),
             new ExecutionDataflowBlockOptions
             {
-                MaxDegreeOfParallelism = _maxChecker,
+                MaxDegreeOfParallelism = checker,
                 BoundedCapacity = _boundedCapacity,
                 CancellationToken = ct,
             });
@@ -97,7 +122,7 @@ public sealed class ParallelGameInstaller : IGameInstaller
                 var (file, needUpdate) = tuple;
 
                 if (needUpdate)
-                    await DownloadFileAsync(file, progressStorage, ct).ConfigureAwait(false);
+                    await DownloadFileAsync(file, progressStorage, retries, ct).ConfigureAwait(false);
 
                 // Always run post-tasks (e.g. chmod even for cached files)
                 await RunPostTasksAsync(file, ct).ConfigureAwait(false);
@@ -105,10 +130,22 @@ public sealed class ParallelGameInstaller : IGameInstaller
                 // Report file progress on completion
                 var done = Interlocked.Increment(ref completedFiles);
                 fileProgress?.Report(new FileProgress(totalFiles, done, null));
+
+                // Byte progress is aggregated on every file completion, not once after the
+                // whole install: a byte-level progress bar would otherwise never move while
+                // files are still downloading. The snapshot is cheap (one slot per worker
+                // thread) and the total only ever grows.
+                if (byteProgress != null && progressStorage.IsValueCreated)
+                {
+                    var aggregated = progressStorage.Values
+                        .Where(p => p != null)
+                        .Aggregate(new ByteProgress(0, 0), (acc, p) => acc + p!);
+                    byteProgress.Report(aggregated);
+                }
             },
             new ExecutionDataflowBlockOptions
             {
-                MaxDegreeOfParallelism = _maxDownloader,
+                MaxDegreeOfParallelism = downloader,
                 BoundedCapacity = _boundedCapacity,
                 CancellationToken = ct,
             });
@@ -127,15 +164,22 @@ public sealed class ParallelGameInstaller : IGameInstaller
         _logger?.LogInformation("Installation complete: {CompletedFiles}/{TotalFiles} files",
             completedFiles, totalFiles);
 
-        // Final byte progress report
-        if (byteProgress != null && progressStorage.IsValueCreated)
-        {
-            var aggregated = progressStorage.Values
-                .Where(p => p != null)
-                .Aggregate(new ByteProgress(0, 0), (acc, p) => acc + p!);
-            byteProgress.Report(aggregated);
-        }
+        // No final byte report: every file completion above already reported the aggregate,
+        // and an all-cached install has nothing byte-wise to report.
     }
+
+    // Hash a stream with the algorithm the entry declares. Mojang publishes SHA-1 for everything,
+    // but some meta sources publish only SHA-256 — hashing those with SHA-1 would never match.
+    private static string ComputeDigest(Stream stream, FileHashAlgorithm algorithm)
+    {
+        var hash = algorithm == FileHashAlgorithm.Sha256
+            ? SHA256.HashData(stream)
+            : SHA1.HashData(stream);
+        return Convert.ToHexStringLower(hash);
+    }
+
+    private static string AlgorithmName(FileHashAlgorithm algorithm) =>
+        algorithm == FileHashAlgorithm.Sha256 ? "SHA-256" : "SHA-1";
 
     private static bool NeedUpdate(GameFileEntry file)
     {
@@ -153,9 +197,7 @@ public sealed class ParallelGameInstaller : IGameInstaller
         try
         {
             using var stream = File.OpenRead(file.Path);
-            var hash = SHA1.HashData(stream);
-            var hashString = Convert.ToHexString(hash).ToLowerInvariant();
-            return hashString != file.Hash.ToLowerInvariant();
+            return ComputeDigest(stream, file.HashAlgorithm) != file.Hash.ToLowerInvariant();
         }
         catch
         {
@@ -166,13 +208,20 @@ public sealed class ParallelGameInstaller : IGameInstaller
     private async Task DownloadFileAsync(
         GameFileEntry file,
         ThreadLocal<ByteProgress> progressStorage,
+        int maxRetries,
         CancellationToken ct)
     {
         var dir = Path.GetDirectoryName(file.Path);
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
 
-        for (int attempt = 1; attempt <= _maxRetries; attempt++)
+        // The expected size registers once per file, across retry attempts; chunks then add
+        // only their delta. Registering (totalBytes, progressed) on every chunk multiplied
+        // the total by the chunk count and re-counted every intermediate byte total — any
+        // real file larger than the 80 KB buffer reported inflated numbers on both counters.
+        var totalRegistered = false;
+
+        for (int attempt = 1; attempt <= maxRetries; attempt++)
         {
             try
             {
@@ -184,23 +233,29 @@ public sealed class ParallelGameInstaller : IGameInstaller
                 var totalBytes = response.Content.Headers.ContentLength ?? file.Size;
                 var tempPath = file.Path + ".tmp";
 
-                await using (var contentStream = await response.Content.ReadAsStreamAsync(ct)
-                    .ConfigureAwait(false))
-                await using (var fileStream = File.Create(tempPath))
+                if (totalBytes > 0 && !totalRegistered)
                 {
+                    var current = progressStorage.Value ?? new ByteProgress(0, 0);
+                    progressStorage.Value = current + new ByteProgress(totalBytes, 0);
+                    totalRegistered = true;
+                }
+
+                var contentStream = await response.Content.ReadAsStreamAsync(ct)
+                    .ConfigureAwait(false);
+                await using (contentStream.ConfigureAwait(false))
+                {
+                    using var fileStream = File.Create(tempPath);
                     if (totalBytes > 0)
                     {
                         var buffer = new byte[81920];
-                        long progressed = 0;
                         int bytesRead;
                         while ((bytesRead = await contentStream.ReadAsync(buffer, ct)
                             .ConfigureAwait(false)) > 0)
                         {
                             await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), ct)
                                 .ConfigureAwait(false);
-                            progressed += bytesRead;
                             var current = progressStorage.Value ?? new ByteProgress(0, 0);
-                            progressStorage.Value = current + new ByteProgress(totalBytes, progressed);
+                            progressStorage.Value = current + new ByteProgress(0, bytesRead);
                         }
                     }
                     else
@@ -209,18 +264,18 @@ public sealed class ParallelGameInstaller : IGameInstaller
                     }
                 }
 
-                // SHA-1 verification after download
+                // Integrity verification after download
                 if (!string.IsNullOrEmpty(file.Hash))
                 {
-                    await using var verifyStream = File.OpenRead(tempPath);
-                    var hash = SHA1.HashData(verifyStream);
-                    var hashString = Convert.ToHexString(hash).ToLowerInvariant();
+                    using var verifyStream = File.OpenRead(tempPath);
+                    var hashString = ComputeDigest(verifyStream, file.HashAlgorithm);
                     if (hashString != file.Hash.ToLowerInvariant())
                     {
                         File.Delete(tempPath);
-                        if (attempt < _maxRetries) continue;
+                        if (attempt < maxRetries) continue;
                         throw new InvalidDataException(
-                            $"SHA-1 mismatch for {file.Name}: expected {file.Hash}, got {hashString}");
+                            $"{AlgorithmName(file.HashAlgorithm)} mismatch for {file.Name}: " +
+                            $"expected {file.Hash}, got {hashString}");
                     }
                 }
 
@@ -231,10 +286,10 @@ public sealed class ParallelGameInstaller : IGameInstaller
                 return;
             }
             catch (OperationCanceledException) { throw; }
-            catch (Exception ex) when (attempt < _maxRetries)
+            catch (Exception ex) when (attempt < maxRetries)
             {
                 _logger?.LogWarning(ex, "Download attempt {Attempt}/{MaxRetries} failed for {FileName}: {ErrorMessage}",
-                    attempt, _maxRetries, file.Name, ex.Message);
+                    attempt, maxRetries, file.Name, ex.Message);
             }
         }
     }

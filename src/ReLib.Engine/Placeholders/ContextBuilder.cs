@@ -9,7 +9,7 @@ namespace ReLib.Engine.Placeholders;
 
 /// <summary>Builds a fully populated PlaceholderContext from a resolved profile and config.
 /// Does NOT resolve auth sessions — that is the caller's responsibility.</summary>
-public class ContextBuilder : IContextBuilder
+internal class ContextBuilder : IContextBuilder
 {
     /// <summary>Build a PlaceholderContext with all paths resolved, natives extracted, and assets reconstructed.</summary>
     public async Task<PlaceholderContext> BuildContext(
@@ -17,7 +17,7 @@ public class ContextBuilder : IContextBuilder
         PathsConfig paths,
         string version,
         AuthSession session,
-        ContextBuilderOptions? options,
+        LaunchOptions? options,
         CancellationToken ct)
     {
         // Build censor filter for log output. Skip empty values — an empty pattern
@@ -34,12 +34,13 @@ public class ContextBuilder : IContextBuilder
         var nativesDir = PathUtils.ResolveNativesDir(paths, gameDir);
         var assetsRoot = PathUtils.ResolveAssetsDir(paths, gameDir);
 
-        // Pre-1.6 Minecraft expects flat filenames at --assetsDir, not the hash-based
-        // objects/ layout. Point assets_root at virtual/{version}/legacy so the game finds
-        // files by their original path names. Each version gets its own subdirectory to
-        // prevent cross-version file conflicts (ReconstructVirtualAssetsAsync writes here).
-        if (LegacyAssetIndex.IsLegacy(profile.AssetIndex))
-            assetsRoot = Path.Combine(assetsRoot, "virtual", version, "legacy");
+        // Pre-1.8 Minecraft cannot read the hash-based objects/ layout, so --assetsDir has to point
+        // at the materialised tree instead: assets/virtual/<index-id> for a "legacy" index,
+        // <gameDir>/resources for a "pre-1.6" one. Same resolver MaterializeLegacyAssetsAsync
+        // writes through, so the two can never point at different directories.
+        var assetsIndexId = profile.AssetIndex?.Id;
+        var assetLayout = AssetLayoutResolver.Resolve(assetsRoot, assetsIndexId);
+        assetsRoot = AssetLayoutResolver.AssetsRootFor(assetLayout, assetsRoot, gameDir, assetsIndexId);
 
         // Pre-1.6 Minecraft reads window size from options.txt, not --width/--height.
         // Write it before launch so the game renders at the correct resolution.
@@ -47,27 +48,12 @@ public class ContextBuilder : IContextBuilder
         if (LegacyAssetIndex.IsLegacy(profile.AssetIndex))
             LegacyOptionsTxt.ApplyTo(gameDir, options);
 
-        // Extra JVM arguments from memory config
-        var extraJvm = new List<string>();
-        if (options?.MaxMemory != null)
-            extraJvm.Add($"-Xmx{options.MaxMemory}");
-        if (options?.InitialMemory != null)
-            extraJvm.Add($"-Xms{options.InitialMemory}");
-
-        // Extra game arguments from window/server config
-        // Each flag and value MUST be separate list elements — ProcessLauncher passes each
-        // element as one ArgumentList entry. Bundling "--width 800" as a single string would
-        // make the JVM see it as one unrecognized token.
-        var extraGame = new List<string>();
-        AddFlag(extraGame, "--width", options?.WindowWidth);
-        AddFlag(extraGame, "--height", options?.WindowHeight);
-        if (options?.Fullscreen == true)
-            extraGame.Add("--fullscreen");
-        if (options?.ServerAddress != null)
-        {
-            AddFlag(extraGame, "--server", options.ServerAddress);
-            AddFlag(extraGame, "--port", options.ServerPort);
-        }
+        // The memory (-Xmx/-Xms) and window/server flags come from the one shared translation on
+        // LaunchOptions, so this path and a caller that assembles its own context can never emit a
+        // divergent set. Each flag and its value stay separate list elements there, because a
+        // process launcher passes every element as one argument.
+        var extraJvm = options?.ToJvmArguments() ?? [];
+        var extraGame = options?.ToGameArguments() ?? [];
 
         var libDir = paths.LibrariesDirectory
             ?? Path.Combine(PathUtils.ResolveGameDir(paths, version), "libraries");
@@ -117,27 +103,12 @@ public class ContextBuilder : IContextBuilder
             Launcher = new LauncherPlaceholders(),
             Runtime = new RuntimePlaceholders
             {
-                ExtraJvmArguments = extraJvm.Count > 0 ? extraJvm.AsReadOnly() : null,
-                ExtraGameArguments = extraGame.Count > 0 ? extraGame.AsReadOnly() : null,
+                ExtraJvmArguments = extraJvm.Count > 0 ? extraJvm : null,
+                ExtraGameArguments = extraGame.Count > 0 ? extraGame : null,
                 CensorFilter = censorFilter.Count > 0 ? censorFilter.AsReadOnly() : null,
                 ForgeInstallerPath = installerJarPath,
             },
         };
-    }
-
-    private static void AddFlag(List<string> args, string flag, int? value)
-    {
-        if (value.HasValue) { args.Add(flag); args.Add(value.Value.ToString()); }
-    }
-
-    private static void AddFlag(List<string> args, string flag, ushort? value)
-    {
-        if (value.HasValue) { args.Add(flag); args.Add(value.Value.ToString()); }
-    }
-
-    private static void AddFlag(List<string> args, string flag, string? value)
-    {
-        if (value != null) { args.Add(flag); args.Add(value); }
     }
 
     /// <summary>Derive the Minecraft version type from version name and asset index.

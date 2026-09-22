@@ -1,6 +1,9 @@
 namespace ReLib.Meta.Resolution.Merging;
 
-/// <summary>Deduplicates libraries by group:artifact coordinate, keeping the one from higher-order component.</summary>
+/// <summary>Deduplicates libraries by group:artifact coordinate, keeping the one from the
+/// higher-order component. Native payloads (entries carrying a <c>natives</c> map) are keyed
+/// separately from classpath jars, because Mojang publishes some LWJGL versions as two entries
+/// sharing one coordinate — see <see cref="GetKey"/>.</summary>
 internal static class LibraryDeduplicator
 {
     /// <summary>
@@ -27,7 +30,7 @@ internal static class LibraryDeduplicator
 
         foreach (var (lib, order) in libraries)
         {
-            var key = versionAware ? GetGroupArtifactVersion(lib.Name) : GetGroupArtifact(lib.Name);
+            var key = GetKey(lib, versionAware);
             if (key == null) continue;
 
             if (best.TryGetValue(key, out var existing))
@@ -102,6 +105,31 @@ internal static class LibraryDeduplicator
 
         return 0;
     }
+
+    /// <summary>Build the dedup key for one entry.
+    /// <para>The coordinate alone is not enough. Mojang publishes LWJGL 3.1.x–3.2.x as
+    /// <em>two entries carrying a byte-identical three-part name</em>: one with
+    /// <c>downloads.artifact</c> (the classpath jar) and one with <c>natives</c> +
+    /// <c>downloads.classifiers</c> (the platform-native payload). Keying on the coordinate
+    /// collapses that pair to a single survivor chosen by file order — dropping either the
+    /// classpath jar or every native for 1.13–1.18.2. A native payload therefore gets its own
+    /// key space via the <c>|natives</c> suffix, so a jar and its natives never contend.</para></summary>
+    private static string? GetKey(LibraryEntry lib, bool versionAware)
+    {
+        var name = lib.Name;
+        if (name == null) return null;
+
+        var baseKey = versionAware ? GetGroupArtifactVersion(name) : GetGroupArtifact(name);
+        if (baseKey == null) return null;
+
+        // A `natives` map means the entry contributes an extracted native payload rather than a
+        // classpath jar, even when the coordinate is identical to the jar entry's.
+        return lib.Natives != null ? baseKey + NativesKeySuffix : baseKey;
+    }
+
+    /// <summary>Key-space separator for native payloads. Contains a character Maven coordinates
+    /// cannot produce, so it can never collide with a real coordinate.</summary>
+    private const string NativesKeySuffix = "|natives";
 
     /// <summary>Full-coordinate key: group:artifact:version[:classifier]. Only truly identical
     /// coordinates collapse; different versions of the same artifact are kept distinct.</summary>

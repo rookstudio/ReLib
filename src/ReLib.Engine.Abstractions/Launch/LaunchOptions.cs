@@ -1,0 +1,93 @@
+using System.Globalization;
+
+namespace ReLib.Engine.Abstractions.Launch;
+
+/// <summary>
+/// Per-launch knobs. Passed per call to the launch pipeline — the caller decides
+/// freshness. Deliberately flat: every knob is a scalar, so the contract layer needs
+/// no types from the facade and a caller can build one from whatever shape its own
+/// settings happen to have.
+/// </summary>
+public sealed record LaunchOptions
+{
+    /// <summary>-Xmx value (e.g. "2G"), null = skip.</summary>
+    public string? MaxMemory { get; init; }
+
+    /// <summary>-Xms value (e.g. "1G"), null = skip.</summary>
+    public string? InitialMemory { get; init; }
+
+    /// <summary>Window width in pixels (--width); null = omit.</summary>
+    public int? WindowWidth { get; init; }
+
+    /// <summary>Window height in pixels (--height); null = omit.</summary>
+    public int? WindowHeight { get; init; }
+
+    /// <summary>Start fullscreen (--fullscreen); null = omit.</summary>
+    public bool? Fullscreen { get; init; }
+
+    /// <summary>Server address to auto-join (--server); null = omit.</summary>
+    public string? ServerAddress { get; init; }
+
+    /// <summary>Server port (--port); null = omit.</summary>
+    public ushort? ServerPort { get; init; }
+
+    /// <summary>Command to run before game launch. Exit code != 0 aborts launch.</summary>
+    public string? PreLaunchCommand { get; init; }
+
+    /// <summary>Command to run after game exits.</summary>
+    public string? PostExitCommand { get; init; }
+
+    /// <summary>The extra JVM arguments these knobs contribute — the heap bounds
+    /// (<c>-Xmx</c>/<c>-Xms</c>), in profile order, or an empty list when neither is set.
+    ///
+    /// <para>This is the one place the memory knobs turn into arguments, so a caller that assembles
+    /// its own <see cref="Placeholders.PlaceholderContext"/> instead of going through the context
+    /// builder still applies exactly the same flags rather than reimplementing them. The pipeline
+    /// appends these after the profile's own JVM arguments, so a value here overrides a default the
+    /// profile declared earlier.</para></summary>
+    public IReadOnlyList<string> ToJvmArguments()
+    {
+        var args = new List<string>(2);
+        if (MaxMemory != null)
+            args.Add($"-Xmx{MaxMemory}");
+        if (InitialMemory != null)
+            args.Add($"-Xms{InitialMemory}");
+        return args;
+    }
+
+    /// <summary>The extra game arguments these knobs contribute — window size, fullscreen and the
+    /// server to auto-join — or an empty list when none is set.
+    ///
+    /// <para>Each flag and its value are separate elements because a process launcher passes every
+    /// element as one argument: bundling <c>"--width 800"</c> into a single string would reach the
+    /// game as one unrecognized token. <c>--port</c> is emitted only alongside a <c>--server</c>, the
+    /// only context in which the game reads it.</para></summary>
+    public IReadOnlyList<string> ToGameArguments()
+    {
+        var args = new List<string>(6);
+        AddFlag(args, "--width", WindowWidth);
+        AddFlag(args, "--height", WindowHeight);
+        if (Fullscreen == true)
+            args.Add("--fullscreen");
+        if (ServerAddress != null)
+        {
+            args.Add("--server");
+            args.Add(ServerAddress);
+            if (ServerPort is { } port)
+            {
+                args.Add("--port");
+                args.Add(port.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+        return args;
+    }
+
+    private static void AddFlag(List<string> args, string flag, int? value)
+    {
+        if (value is { } number)
+        {
+            args.Add(flag);
+            args.Add(number.ToString(CultureInfo.InvariantCulture));
+        }
+    }
+}

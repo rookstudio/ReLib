@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageDescription>Composable Minecraft launcher engine facade for resolving, installing, and launching game profiles.</PackageDescription>
+    <PackageTags>minecraft;launcher;relib;java</PackageTags>
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>ReLib</AssemblyName>
     <RootNamespace>ReLib</RootNamespace>

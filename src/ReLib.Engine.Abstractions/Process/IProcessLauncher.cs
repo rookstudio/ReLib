@@ -65,8 +65,8 @@ public interface IProcessLauncher
     /// With <see langword="false"/> for <paramref name="waitForExit"/> the process inherits
     /// the console and the method returns right after start — used for detached launches
     /// that must outlive the launcher process.</summary>
-    Task<ProcessResult> RunAsync(ProcessLaunchConfig config, CancellationToken ct = default,
-        bool waitForExit = true);
+    Task<ProcessResult> RunAsync(ProcessLaunchConfig config, bool waitForExit = true,
+        CancellationToken ct = default);
 
     /// <summary>Build command line (for verification without executing).</summary>
     string BuildCommandLine(ProcessLaunchConfig config);

@@ -9,5 +9,5 @@ namespace ReLib.Engine.Abstractions.Launch;
 public interface ILaunchTierStrategies
 {
     /// <summary>Resolve the strategy for a tier, or throw when none is registered.</summary>
-    ILaunchTierStrategy For(LaunchTier tier);
+    ILaunchTierStrategy Resolve(LaunchTier tier);
 }

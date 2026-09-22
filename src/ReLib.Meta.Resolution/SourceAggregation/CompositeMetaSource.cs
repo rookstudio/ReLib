@@ -10,7 +10,7 @@ namespace ReLib.Meta.Resolution.SourceAggregation;
 /// <em>every</em> source fails — so one flaky provider can never take down the whole
 /// resolution. <see cref="OperationCanceledException"/> always propagates.
 /// </summary>
-public sealed class CompositeMetaSource : IMetaSource
+internal sealed class CompositeMetaSource : IMetaSource
 {
     private readonly IReadOnlyList<IMetaSource> _sources;
 

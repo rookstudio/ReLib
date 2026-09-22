@@ -4,7 +4,7 @@ using ReLib.Engine.Abstractions.Traits;
 namespace ReLib.Engine.Traits;
 
 /// <summary>Applies known trait effects to JVM/game arguments.</summary>
-public sealed class TraitApplier : ITraitHandler
+internal sealed class TraitApplier : ITraitHandler
 {
     private readonly ILogger? _logger;
 

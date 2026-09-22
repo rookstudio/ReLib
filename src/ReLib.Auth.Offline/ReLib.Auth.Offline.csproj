@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageDescription>Deterministic offline authentication provider for ReLib launchers.</PackageDescription>
+    <PackageTags>minecraft;authentication;offline;relib</PackageTags>
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>ReLib.Auth.Offline</AssemblyName>
     <RootNamespace>ReLib.Auth.Offline</RootNamespace>

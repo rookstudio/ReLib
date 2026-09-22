@@ -52,27 +52,42 @@ public sealed record LibraryEntry
         string name, string url, string? sha1 = null, string? sha256 = null, long? size = null)
         => new() { Name = name, Url = url, Sha1 = sha1, Sha256 = sha256, Size = size };
 
-    /// <summary>Types B/C: Maven coordinate with optional base URL.
-    /// Default base URL is DefaultRepositories.LibrariesMinecraftNet when null.</summary>
+    /// <summary>Types B/C: Maven coordinate with an optional base URL. A null base means
+    /// "no base recorded" — consumers resolving a download URL substitute
+    /// <see cref="MavenRepositories.LibrariesMinecraftNet"/>.</summary>
     public static LibraryEntry FromMavenCoordinate(
         string name, string? mavenBaseUrl = null)
         => new() { Name = name, MavenBaseUrl = mavenBaseUrl };
 }
 
-/// <summary>OS/feature rule for library inclusion.</summary>
+/// <summary>OS/feature rule for library and argument inclusion.
+/// <para>A rule matches when every constraint it carries is satisfied; a rule with no
+/// constraints matches unconditionally. Matching decides only <em>whether the rule applies</em> —
+/// <see cref="Action"/> then decides allow or disallow. See
+/// <see cref="Evaluation.RulesEvaluator.IsAllowed"/> for how a list of rules is combined.</para></summary>
 public sealed record LaunchRule
 {
-    /// <summary>"allow" or "disallow".</summary>
+    /// <summary>"allow" or "disallow". Anything other than "allow" is treated as a disallow.</summary>
     public required string Action { get; init; }
 
     /// <summary>OS restriction (optional): "linux", "windows", "osx", "osx-arm64", etc.</summary>
     public string? OsName { get; init; }
 
+    /// <summary>OS version restriction (optional): a .NET regular expression matched against
+    /// <see cref="Evaluation.EvaluationContext.OsVersion"/> — Mojang publishes patterns such as
+    /// <c>^10\.</c> to gate Windows 10 natives. A malformed or pathological pattern is
+    /// treated as non-matching rather than throwing, so bad remote metadata cannot break a launch.</summary>
+    public string? OsVersion { get; init; }
+
     /// <summary>Architecture restriction (optional): "x86", "x64", "arm64".</summary>
     public string? OsArch { get; init; }
 
-    /// <summary>Feature flag (optional): e.g. "is_demo_user", "has_custom_resolution".</summary>
-    public string? Feature { get; init; }
+    /// <summary>Feature constraints (optional): the exact <c>features</c> map from the metadata,
+    /// e.g. <c>{"is_demo_user": true}</c> or <c>{"has_custom_resolution": false}</c>.
+    /// Every entry must hold for the rule to match: a key mapped to <c>true</c> requires the
+    /// feature to be present in <see cref="Evaluation.EvaluationContext.Features"/>, a key mapped to
+    /// <c>false</c> requires it to be absent. Null or empty = no feature constraint.</summary>
+    public IReadOnlyDictionary<string, bool>? Features { get; init; }
 }
 
 /// <summary>Describes a classifier-specific artifact download, e.g. a platform-native variant.

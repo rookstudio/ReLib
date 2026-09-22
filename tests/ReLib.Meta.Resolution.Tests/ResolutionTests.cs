@@ -420,9 +420,38 @@ public sealed class ThrowingMetaSource : IMetaSource
 {
     /// <inheritdoc/>
     public Task<IReadOnlyList<MetaComponentRef>> GetIndexAsync(CancellationToken ct = default)
-        => throw new MetaSourceUnavailableException("broken", "always down", new Exception("boom"));
+        => throw new MetaSourceUnavailableException("broken", "always down", new HttpRequestException("boom"));
 
     /// <inheritdoc/>
     public Task<MetaComponent?> GetComponentAsync(string uid, string version, CancellationToken ct = default)
-        => throw new MetaSourceUnavailableException("broken", "always down", new Exception("boom"));
+        => throw new MetaSourceUnavailableException("broken", "always down", new HttpRequestException("boom"));
+
+    [Fact]
+    public void Merge_ClientJarUrlAndDigest_ComeFromTheSameComponent()
+    {
+        var merger = new ProfileMerger();
+        var components = new List<MetaComponent>
+        {
+            new MetaComponentBuilder()
+                .WithUid("net.minecraft").WithVersion("1.20.4").WithKind(ComponentKind.Game).WithOrder(-2)
+                .WithMainJarUrl("https://piston-data.mojang.com/1.20.4/client.jar")
+                .WithMainJarSha1(new string('a', 40))
+                .WithMainJarSize(26_000_000)
+                .Build(),
+            // A loader that publishes a digest but no JAR of its own. Selecting the URL and the
+            // digest independently would pair Mojang's URL with this component's digest and fail
+            // verification on every download.
+            new MetaComponentBuilder()
+                .WithUid("net.minecraftforge").WithVersion("49.0.30").WithKind(ComponentKind.Loader).WithOrder(5)
+                .WithMainJarSha1(new string('b', 40))
+                .WithMainJarSize(1)
+                .Build(),
+        };
+
+        var profile = merger.Merge(components);
+
+        profile.ClientJarUrl.Should().Be("https://piston-data.mojang.com/1.20.4/client.jar");
+        profile.ClientJarSha1.Should().Be(new string('a', 40));
+        profile.ClientJarSize.Should().Be(26_000_000);
+    }
 }

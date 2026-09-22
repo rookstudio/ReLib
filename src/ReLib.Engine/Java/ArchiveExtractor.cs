@@ -18,15 +18,16 @@ internal static class ArchiveExtractor
     {
         var extension = Path.GetExtension(archivePath);
         var fileName = Path.GetFileName(archivePath);
+        var resolvedTargetDir = Path.GetFullPath(targetDir);
 
         if (fileName.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase) ||
             fileName.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase))
         {
-            await ExtractTarGzAsync(archivePath, targetDir, ct).ConfigureAwait(false);
+            await ExtractTarGzAsync(archivePath, resolvedTargetDir, ct).ConfigureAwait(false);
         }
         else if (extension.Equals(".zip", StringComparison.OrdinalIgnoreCase))
         {
-            ExtractZip(archivePath, targetDir);
+            await ExtractZipAsync(archivePath, resolvedTargetDir, ct).ConfigureAwait(false);
         }
         else
         {
@@ -40,15 +41,19 @@ internal static class ArchiveExtractor
 #if NET7_0_OR_GREATER
         Directory.CreateDirectory(targetDir);
 
-        await using var fileStream = new FileStream(archivePath, FileMode.Open, FileAccess.Read);
-        await using var gzipStream = new GZipStream(fileStream, CompressionMode.Decompress);
+        // Synchronous streams all the way down, so an async disposal would only wrap a
+        // synchronous one: `using` is what actually happens.
+        using var fileStream = new FileStream(archivePath, FileMode.Open, FileAccess.Read);
+        using var gzipStream = new GZipStream(fileStream, CompressionMode.Decompress);
 
-        await using var tarReader = new TarReader(gzipStream, leaveOpen: false);
+        using var tarReader = new TarReader(gzipStream, leaveOpen: false);
         string? rootPrefix = null;
 
         TarEntry? entry;
         while ((entry = await tarReader.GetNextEntryAsync(cancellationToken: ct).ConfigureAwait(false)) != null)
         {
+            ValidateArchiveEntryPath(targetDir, entry.Name);
+
             // Determine the root directory prefix from the first entry
             rootPrefix ??= ExtractRootPrefix(entry.Name);
 
@@ -62,11 +67,15 @@ internal static class ArchiveExtractor
             if (string.IsNullOrEmpty(relativePath))
                 continue;
 
-            var destPath = Path.GetFullPath(Path.Combine(targetDir, relativePath));
-
-            // Ensure the path is within targetDir (prevent path traversal)
-            if (!destPath.StartsWith(targetDir, StringComparison.Ordinal))
-                throw new InvalidOperationException($"Path traversal detected: {entry.Name}");
+            string destPath;
+            try
+            {
+                destPath = SafePath.ResolveWithinRoot(targetDir, relativePath);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new InvalidDataException($"Unsafe archive entry path: {entry.Name}", ex);
+            }
 
             if (entry.EntryType == TarEntryType.Directory)
             {
@@ -93,14 +102,18 @@ internal static class ArchiveExtractor
 #endif
     }
 
-    private static void ExtractZip(string archivePath, string targetDir)
+    private static async Task ExtractZipAsync(
+        string archivePath, string targetDir, CancellationToken ct)
     {
         // Zip archives from Adoptium have a root directory — skip it by extracting
         // each entry with the first segment removed.
-        using var archive = ZipFile.OpenRead(archivePath);
+        using var archive = await ZipFile.OpenReadAsync(archivePath, ct).ConfigureAwait(false);
 
         foreach (var entry in archive.Entries)
         {
+            ct.ThrowIfCancellationRequested();
+            ValidateArchiveEntryPath(targetDir, entry.FullName);
+
             if (string.IsNullOrEmpty(entry.Name))
                 continue; // directory entry
 
@@ -113,13 +126,30 @@ internal static class ArchiveExtractor
             if (string.IsNullOrEmpty(relativePath))
                 continue;
 
-            var destPath = Path.GetFullPath(Path.Combine(targetDir, relativePath));
-
-            if (!destPath.StartsWith(targetDir, StringComparison.Ordinal))
-                throw new InvalidOperationException($"Path traversal detected: {entry.FullName}");
+            string destPath;
+            try
+            {
+                destPath = SafePath.ResolveWithinRoot(targetDir, relativePath);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new InvalidDataException($"Unsafe archive entry path: {entry.FullName}", ex);
+            }
 
             Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
-            entry.ExtractToFile(destPath, overwrite: true);
+            await entry.ExtractToFileAsync(destPath, overwrite: true, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static void ValidateArchiveEntryPath(string targetDir, string entryPath)
+    {
+        try
+        {
+            _ = SafePath.ResolveWithinRoot(targetDir, entryPath);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidDataException($"Unsafe archive entry path: {entryPath}", ex);
         }
     }
 
@@ -128,7 +158,7 @@ internal static class ArchiveExtractor
     /// Returns null if the path has no directory component.</summary>
     private static string? ExtractRootPrefix(string entryName)
     {
-        var slashIndex = entryName.IndexOf('/');
+        var slashIndex = entryName.IndexOf('/', StringComparison.Ordinal);
         return slashIndex >= 0 ? entryName[..(slashIndex + 1)] : null;
     }
 }

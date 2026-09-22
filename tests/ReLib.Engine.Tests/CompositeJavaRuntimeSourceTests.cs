@@ -9,6 +9,58 @@ namespace ReLib.Engine.Java.Tests;
 
 public class CompositeJavaRuntimeSourceTests
 {
+    [Fact]
+    public async Task DescribeAsync_ReturnsFirstAvailablePlan()
+    {
+        var first = Substitute.For<IJavaRuntimeSource>();
+        first.DescribeAsync(Arg.Any<JavaRequirement>(), Arg.Any<CancellationToken>())
+            .Returns((JavaRuntimePlan?)null);
+        var second = Substitute.For<IJavaRuntimeSource>();
+        var expected = new JavaRuntimePlan
+        {
+            Provider = "test",
+            RuntimeId = "java-17",
+            MajorVersion = 17,
+            Artifacts =
+            [
+                new JavaRuntimeArtifact
+                {
+                    Url = "https://example.invalid/java",
+                    DigestAlgorithm = JavaRuntimeDigestAlgorithm.Sha256,
+                    Digest = new string('a', 64),
+                    Size = 1,
+                    RelativePath = "java.tar.gz",
+                },
+            ],
+            ExecutablePath = "bin/java",
+            Recipe = new JavaRuntimeTreeRecipe { Kind = JavaRuntimeTreeRecipeKind.TarGzip },
+        };
+        second.DescribeAsync(Arg.Any<JavaRequirement>(), Arg.Any<CancellationToken>())
+            .Returns(expected);
+        var source = new CompositeJavaRuntimeSource(first, second);
+
+        var actual = await source.DescribeAsync(new JavaRequirement());
+
+        actual.Should().BeSameAs(expected);
+    }
+
+    [Fact]
+    public async Task DescribeAsync_Cancellation_PropagatesWithoutFallback()
+    {
+        var first = Substitute.For<IJavaRuntimeSource>();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        first.DescribeAsync(Arg.Any<JavaRequirement>(), cts.Token)
+            .Returns(Task.FromCanceled<JavaRuntimePlan?>(cts.Token));
+        var second = Substitute.For<IJavaRuntimeSource>();
+        var source = new CompositeJavaRuntimeSource(first, second);
+
+        var act = () => source.DescribeAsync(new JavaRequirement(), cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        await second.DidNotReceiveWithAnyArgs().DescribeAsync(default!, default);
+    }
+
     private static readonly PathsConfig TestPaths = new();
     private static readonly JavaRequirement AnyRequirement = new();
 

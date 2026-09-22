@@ -44,6 +44,13 @@ public sealed record MetaComponent
     /// <summary>URL to download the main client JAR (from mainJar.downloads.artifact.url).</summary>
     public string? MainJarUrl { get; init; }
 
+    /// <summary>SHA-1 of the main client JAR (from mainJar.downloads.artifact.sha1). Null when the
+    /// source publishes no digest, in which case the download cannot be verified.</summary>
+    public string? MainJarSha1 { get; init; }
+
+    /// <summary>Byte size of the main client JAR, for download progress accounting.</summary>
+    public long? MainJarSize { get; init; }
+
     /// <summary>Launch fragment — what this component contributes to the merged launch profile.</summary>
     public LaunchFragment? Fragment { get; init; }
 

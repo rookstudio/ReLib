@@ -41,7 +41,7 @@ internal sealed record AdoptiumVersion
 }
 
 /// <summary>Configuration options for <see cref="AdoptiumJavaRuntimeSource"/>.</summary>
-public sealed record AdoptiumJavaSourceOptions
+internal sealed record AdoptiumJavaSourceOptions
 {
     /// <summary>Image type: "jre" or "jdk". Default "jre".</summary>
     public string ImageType { get; init; } = "jre";

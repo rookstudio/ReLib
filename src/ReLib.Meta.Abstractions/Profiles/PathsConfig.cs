@@ -1,6 +1,11 @@
 namespace ReLib.Meta.Abstractions.Profiles;
 
 /// <summary>Filesystem path configuration with platform-aware defaults.</summary>
+/// <remarks>Every directory is independently overridable, so several instances can share one
+/// download store: point <see cref="AssetsDirectory"/>, <see cref="LibrariesDirectory"/> and
+/// <see cref="RuntimeDirectory"/> at common paths while <see cref="GameDirectory"/> stays
+/// per-instance — the layout official launchers use. Only <see cref="NativesDirectory"/> must
+/// stay instance-local: natives are extracted per version and overwrite each other.</remarks>
 public sealed record PathsConfig
 {
     /// <summary>Directory for downloaded libraries. Default: "./libraries"</summary>
@@ -12,7 +17,8 @@ public sealed record PathsConfig
     /// <summary>Assets directory (contains indexes/ and objects/). Default: "{GameDirectory}/assets"</summary>
     public string? AssetsDirectory { get; init; }
 
-    /// <summary>Natives extraction directory. Default: "{GameDirectory}/natives"</summary>
+    /// <summary>Final instance-local directory where native libraries are extracted.
+    /// Default: "{GameDirectory}/natives"</summary>
     public string? NativesDirectory { get; init; }
 
     /// <summary>Custom path to the client JAR. Default: "{GameDirectory}/{version}.jar"</summary>
@@ -42,7 +48,7 @@ public sealed record PathsConfig
         {
             GameDirectory = mcDir,
             AssetsDirectory = Path.Combine(mcDir, "assets"),
-            NativesDirectory = Path.Combine(mcDir, "versions"),
+            NativesDirectory = Path.Combine(mcDir, "natives"),
             LibrariesDirectory = Path.Combine(mcDir, "libraries"),
             RuntimeDirectory = Path.Combine(mcDir, "runtime"),
         };
@@ -63,12 +69,11 @@ public sealed record PathsConfig
     public string GetAssetObjectPath() =>
         Path.Combine(AssetsDirectory ?? "", "objects");
 
-    /// <summary>Directory for extracted native libraries.</summary>
+    /// <summary>Resolve the final instance-local directory for extracted native libraries.</summary>
     public string GetNativesPath(string version) =>
-        Path.Combine(
-            NativesDirectory
-            ?? Path.GetDirectoryName(GetVersionJarPath(version))
-            ?? "",
+        NativesDirectory
+        ?? Path.Combine(
+            GameDirectory ?? Path.Combine(Environment.CurrentDirectory, "minecraft", version),
             "natives");
 
     /// <summary>Path to the runtime directory for Java installations.</summary>

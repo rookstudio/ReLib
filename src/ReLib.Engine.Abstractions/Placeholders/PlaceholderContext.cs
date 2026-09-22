@@ -17,6 +17,12 @@ public sealed record PlayerPlaceholders
 
     /// <summary>Base64-encoded user properties blob.</summary>
     public string? UserProperties { get; init; }
+
+    /// <summary>Launcher/session client id forwarded to Mojang telemetry as ${clientid}.
+    /// Every 1.13+ manifest declares <c>--clientId ${clientid}</c> unconditionally; an MSA
+    /// provider fills this from its login bootstrap, and it stays null for offline accounts
+    /// (the resolver then substitutes an empty string rather than leaking the literal token).</summary>
+    public string? ClientId { get; init; }
 }
 
 /// <summary>Filesystem path placeholders (${game_directory}, ${assets_root}, ...).</summary>

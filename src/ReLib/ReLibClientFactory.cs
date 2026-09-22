@@ -21,44 +21,51 @@ using ReLib.Meta.Resolution.Merging;
 using ReLib.Meta.Resolution.SourceAggregation;
 using ReLib.Services;
 
-/// <summary>Static factory for constructing a fully wired ReLibClient from ReLibConfig.
-/// The single composition root — all defaults live here, not in services.</summary>
+/// <summary>Static factory for constructing a fully wired ReLibClient from ReLibClientOptions.
+/// The single composition root — all defaults live here, not in services.
+/// Per-operation knobs (install concurrency/retries, launch memory/window/hooks) are NOT
+/// baked here: callers pass <see cref="ReLib.Engine.Abstractions.Install.InstallOptions"/> /
+/// <see cref="ReLib.Engine.Abstractions.Launch.LaunchOptions"/> per call.</summary>
 public static class ReLibClientFactory
 {
-    /// <summary>Create a fully wired ReLibClient from configuration.</summary>
-    /// <param name="config">All configuration knobs for ReLib.</param>
-    /// <exception cref="ArgumentNullException">Thrown when config.Meta.Source is null.</exception>
-    public static ReLibClient Create(ReLibConfig config)
-    {
-        if (config.Meta.Source == null)
-            throw new ArgumentNullException(nameof(config), "config.Meta.Source is required.");
+    /// <summary>Default HTTP timeout for a client-owned HttpClient.</summary>
+    public static readonly TimeSpan DefaultHttpTimeout = TimeSpan.FromSeconds(60);
 
-        var loggerFactory = config.LoggerFactory ?? NullLoggerFactory.Instance;
+    /// <summary>Create a fully wired ReLibClient from options.</summary>
+    /// <param name="options">Structural options for the client.</param>
+    /// <exception cref="ArgumentNullException">Thrown when options.Meta.Source is null.</exception>
+    public static ReLibClient Create(ReLibClientOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (options.Meta.Source == null)
+            throw new ArgumentNullException(nameof(options), "options.Meta.Source is required.");
+
+        var loggerFactory = options.LoggerFactory ?? NullLoggerFactory.Instance;
         var logger = loggerFactory.CreateLogger<ReLibClient>();
 
-        var ownsHttp = config.Network.HttpClient == null;
+        var ownsHttp = options.HttpClient == null;
         var http = ownsHttp
-            ? new HttpClient { Timeout = config.Network.HttpTimeout }
-            : config.Network.HttpClient!;
+            ? new HttpClient { Timeout = DefaultHttpTimeout }
+            : options.HttpClient!;
 
         // Engine infrastructure
         var placeholderResolver = new PlaceholderResolver();
-        var javaLocator = config.Java.Locator ?? new JavaRuntimeLocator();
+        var javaLocator = options.Java.Locator ?? new JavaRuntimeLocator();
         var manifestResolver = new JavaRuntimeManifestResolver(http);
 
-        var processLauncher = config.Launch.ProcessLauncher
+        var processLauncher = options.Launch.ProcessLauncher
             ?? new ProcessLauncher(loggerFactory.CreateLogger<ProcessLauncher>());
-        var shellRunner = config.Launch.ShellCommandRunner
+        var shellRunner = options.Launch.ShellCommandRunner
             ?? new SystemShellRunner(loggerFactory.CreateLogger<SystemShellRunner>());
         var traitHandler = new TraitApplier(loggerFactory.CreateLogger<TraitApplier>());
 
         var gameInstaller = new ParallelGameInstaller(
             http,
-            maxRetries: config.Install.DownloadRetryCount,
             logger: loggerFactory.CreateLogger<ParallelGameInstaller>());
 
         // Default runtime source chain: Mojang → Adoptium. Defaults live here, not in the installer.
-        var javaSource = config.Java.RuntimeSource
+        var javaSource = options.Java.RuntimeSource
             ?? new CompositeJavaRuntimeSource(
                 new List<IJavaRuntimeSource>
                 {
@@ -72,28 +79,25 @@ public static class ReLibClientFactory
             logger: loggerFactory.CreateLogger<JavaRuntimeInstaller>());
 
         var javaService = new JavaRuntimeService(
-            javaLocator, javaInstaller, manifestResolver,
+            javaLocator, javaInstaller, manifestResolver, javaSource,
             logger: loggerFactory.CreateLogger<JavaRuntimeService>());
 
         // The Launch module: one place for the whole launch story.
-        var tierStrategies = config.Launch.TierStrategies ?? LaunchTierStrategies.CreateDefault();
+        var tierStrategies = options.Launch.TierStrategies ?? LaunchTierStrategies.CreateDefault();
         var executor = new LaunchExecutor(
             javaService, processLauncher, shellRunner,
             placeholderResolver, traitHandler, tierStrategies,
-            config.Paths,
-            preLaunchCommand: config.Launch.PreLaunchCommand,
-            postExitCommand: config.Launch.PostExitCommand,
             logger: loggerFactory.CreateLogger<LaunchExecutor>());
 
         var contextBuilder = new ContextBuilder();
 
-        // Meta resolution with disk cache
-        var cacheDir = config.Meta.CacheDirectory
-            ?? config.Paths.MetadataCacheDirectory
-            ?? Path.Combine(
-                config.Paths.LibrariesDirectory ?? Environment.CurrentDirectory,
-                "cache", "meta");
-        var effectiveSource = new CachingMetaSource(config.Meta.Source, cacheDir);
+        // Meta resolution with disk cache. Paths left ReLib — the launcher supplies
+        // options.Meta.CacheDirectory; a caller that omits it falls back to a CWD cache dir.
+        var cacheDir = options.Meta.CacheDirectory
+            ?? Path.Combine(Environment.CurrentDirectory, "cache", "meta");
+        var effectiveSource = new CachingMetaSource(
+            options.Meta.Source, cacheDir,
+            options.Meta.ComponentCacheLifetime, options.Meta.IndexCacheLifetime);
 
         var resolver = new DependencyGraphResolver(effectiveSource);
         var merger = new ProfileMerger();
@@ -107,9 +111,9 @@ public static class ReLibClientFactory
 
         return new ReLibClient(
             resolver, merger,
-            installService, executor, authService,
+            installService, executor, javaService, authService,
             contextBuilder,
-            http, config.Paths, config.Launch, config.Auth,
+            http, options.Auth,
             logger,
             ownsHttpClient: ownsHttp);
     }

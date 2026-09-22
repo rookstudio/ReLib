@@ -19,7 +19,7 @@ namespace ReLib.Engine.Launch.Tiers;
 /// here — they come from the profile's <see cref="LaunchProfile.JvmArguments"/>, contributed
 /// by the metadata source's mapper at merge time. A new loader needs only a new mapper, never
 /// a new strategy or edits to this one.</summary>
-public sealed class ModLauncherTierStrategy : ILaunchTierStrategy
+internal sealed class ModLauncherTierStrategy : ILaunchTierStrategy
 {
     /// <summary>The tier this strategy handles (<see cref="LaunchTier.ModLauncher"/>).</summary>
     public LaunchTier Tier => LaunchTier.ModLauncher;

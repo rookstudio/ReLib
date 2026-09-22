@@ -11,3 +11,164 @@ insert_final_newline = true
 [*.{csproj,xml,props,config}]
 indent_style = space
 indent_size = 2
+
+# ---------------------------------------------------------------------------
+# Analyzer policy
+#
+# AnalysisLevel=latest in Directory.Build.props turns the analyzers on, but the
+# default analysis mode leaves most CA rules off, so nothing below fires unless
+# it is named here. TreatWarningsAsErrors=true means every rule listed as
+# `warning` is a build error — that is deliberate: a rule that only prints is a
+# rule that gets ignored.
+#
+# Rules that are switched OFF carry the reason. "Noisy" is not a reason; each
+# one below is either wrong for this domain or would make the API worse.
+# ---------------------------------------------------------------------------
+
+[*.cs]
+
+# --- Correctness: threading and cancellation ---------------------------------
+# CA2007 is the one that matters most here. ReLib is a library called from GUI
+# launchers (WPF, WinForms, Avalonia), which install a SynchronizationContext;
+# an await without ConfigureAwait(false) drags the continuation back onto the UI
+# thread, and a caller that then blocks on the task deadlocks.
+dotnet_diagnostic.CA2007.severity = warning
+dotnet_diagnostic.CA2016.severity = warning
+dotnet_diagnostic.CA1068.severity = warning
+dotnet_diagnostic.CA1849.severity = warning
+dotnet_diagnostic.CA2000.severity = warning
+dotnet_diagnostic.CA1001.severity = warning
+dotnet_diagnostic.CA1063.severity = warning
+dotnet_diagnostic.CA1816.severity = warning
+
+# --- Correctness: culture ----------------------------------------------------
+# Everything ReLib compares or formats is protocol data: library coordinates,
+# version strings, JVM arguments, file paths. All of it must behave the same in
+# tr-TR as in en-US, so the comparison and the format provider are spelled out.
+dotnet_diagnostic.CA1304.severity = warning
+dotnet_diagnostic.CA1305.severity = warning
+dotnet_diagnostic.CA1307.severity = warning
+dotnet_diagnostic.CA1310.severity = warning
+
+# --- Correctness: exceptions and arguments -----------------------------------
+dotnet_diagnostic.CA1062.severity = warning
+dotnet_diagnostic.CA2201.severity = warning
+dotnet_diagnostic.CA2208.severity = warning
+
+# --- Public API shape --------------------------------------------------------
+dotnet_diagnostic.CA1000.severity = warning
+dotnet_diagnostic.CA1034.severity = warning
+dotnet_diagnostic.CA1040.severity = warning
+dotnet_diagnostic.CA1045.severity = warning
+dotnet_diagnostic.CA1051.severity = warning
+dotnet_diagnostic.CA1707.severity = warning
+dotnet_diagnostic.CA1710.severity = warning
+dotnet_diagnostic.CA1711.severity = warning
+dotnet_diagnostic.CA1715.severity = warning
+dotnet_diagnostic.CA1716.severity = warning
+dotnet_diagnostic.CA1721.severity = warning
+dotnet_diagnostic.CA1725.severity = warning
+dotnet_diagnostic.CA1815.severity = warning
+dotnet_diagnostic.CA1819.severity = warning
+dotnet_diagnostic.CA2227.severity = warning
+
+# --- Cleanliness and performance --------------------------------------------
+dotnet_diagnostic.CA1508.severity = warning
+dotnet_diagnostic.CA1802.severity = warning
+dotnet_diagnostic.CA1805.severity = warning
+dotnet_diagnostic.CA1822.severity = warning
+dotnet_diagnostic.CA1852.severity = warning
+dotnet_diagnostic.CA1854.severity = warning
+dotnet_diagnostic.CA1860.severity = warning
+dotnet_diagnostic.CA1861.severity = warning
+dotnet_diagnostic.CA1863.severity = warning
+dotnet_diagnostic.CA1865.severity = warning
+dotnet_diagnostic.CA1866.severity = warning
+dotnet_diagnostic.CA1869.severity = warning
+dotnet_diagnostic.CA5394.severity = warning
+
+# --- Off, with reasons -------------------------------------------------------
+
+# CA1002 (do not expose List<T>): ITraitHandler.Apply takes two List<string>
+# accumulators that the handler appends to. Collection<T> is strictly worse in
+# that role — no AddRange, an extra allocation, and nothing gained.
+dotnet_diagnostic.CA1002.severity = none
+
+# CA1031 (do not catch general exception types): the Java discovery strategies,
+# the asset extractor and the installer all sweep a list of candidates where any
+# failure means "this candidate is unusable, try the next" — a registry key that
+# does not exist, a JVM that will not report its version, an unreadable
+# directory. Enumerating every exception a foreign JVM binary or a foreign
+# filesystem can raise is not possible, and per-site suppressions would outnumber
+# the code. Where a narrow filter IS expressible, the code already uses one
+# (see CachingMetaSource.IsCacheIoFailure). What this rule legitimately catches
+# — swallowing cancellation — is enforced by hand instead: no catch in ReLib
+# swallows OperationCanceledException.
+dotnet_diagnostic.CA1031.severity = none
+
+# CA1032 (implement standard exception constructors): every exception type here
+# carries required context — MetaSourceException the source uid,
+# JavaRuntimeNotFoundException the version it looked for. Adding a parameterless
+# constructor would let callers throw a contextless one, which is the opposite of
+# what these types are for.
+dotnet_diagnostic.CA1032.severity = none
+
+# CA1054/CA1055/CA1056/CA2234 (use System.Uri instead of string): URLs here are
+# protocol payload, not input. Mojang's and the meta repositories' manifests pair
+# each URL with a SHA-1, and Uri rewrites what it parses — percent-encoding,
+# default ports, trailing dots — so a round-tripped Uri is not always the string
+# that was signed, and re-serializing an instance would emit a URL the source
+# never published. The strings are passed through verbatim.
+dotnet_diagnostic.CA1054.severity = none
+dotnet_diagnostic.CA1055.severity = none
+dotnet_diagnostic.CA1056.severity = none
+dotnet_diagnostic.CA2234.severity = none
+
+# CA2225 (operator overloads have named alternates): SchemaVersion and
+# ByteProgress are small value types whose conversions exist for C# ergonomics.
+# A ToInt32()-style twin on each would be API surface no caller wants.
+dotnet_diagnostic.CA2225.severity = none
+
+# CA1716 wants identifiers that clash with no language's keywords. This library's central
+# domain noun is "mod" — the Mod type and the mod parameter on every provider method — and
+# "Mod" is VB's modulo operator. Renaming the concept to dodge a language nobody consumes
+# Minecraft launcher metadata from would cost every C# caller clarity; VB writes [Mod].
+dotnet_diagnostic.CA1716.severity = none
+
+# CA1822 on a public member is an API-shape decision, not a performance finding: making a
+# shipped instance method static rewrites every call site and breaks any caller holding the
+# object. PackExtractionCore, for one, is deliberately a single injectable collaborator — its
+# pure extraction helpers sit beside its HttpClient-backed downloads on purpose. So the rule
+# stays on where it is a free win (private and internal members) and off where it would
+# dictate public surface.
+dotnet_code_quality.CA1822.api_surface = private, internal
+
+# ---------------------------------------------------------------------------
+# Tests
+#
+# Test assemblies are not consumed by anyone, so the rules that exist to protect
+# a caller do not apply to them.
+# ---------------------------------------------------------------------------
+[tests/**/*.cs]
+
+# Test names are sentences: Component_PastItsLifetime_IsRevalidatedAgainstTheSource.
+dotnet_diagnostic.CA1707.severity = none
+
+# xUnit runs without a SynchronizationContext, so there is no continuation to
+# marshal and ConfigureAwait(false) would only add noise to every await.
+dotnet_diagnostic.CA2007.severity = none
+
+# A test's temp directories, fakes and streams live until the test method ends.
+dotnet_diagnostic.CA2000.severity = none
+
+# xUnit builds one instance per test method and disposes it deterministically, so a test class
+# owning a fake handler implements Dispose plainly: no finalizer, no protected Dispose(bool),
+# and nothing for GC.SuppressFinalize to suppress.
+dotnet_diagnostic.CA1063.severity = none
+dotnet_diagnostic.CA1816.severity = none
+
+# Arrange blocks call whatever reproduces the case under test.
+dotnet_diagnostic.CA1031.severity = none
+dotnet_diagnostic.CA1062.severity = none
+dotnet_diagnostic.CA1849.severity = none
+dotnet_diagnostic.CA1861.severity = none

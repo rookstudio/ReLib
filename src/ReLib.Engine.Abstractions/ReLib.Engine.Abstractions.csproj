@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageDescription>Contracts for ReLib installation, Java runtime, launch, process, and placeholder services.</PackageDescription>
+    <PackageTags>minecraft;launcher;relib;abstractions</PackageTags>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>ReLib.Engine.Abstractions</RootNamespace>
   </PropertyGroup>

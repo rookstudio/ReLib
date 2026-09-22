@@ -36,6 +36,7 @@ sealed class InstallService : IInstallService
         LaunchProfile profile,
         string version,
         PathsConfig paths,
+        InstallOptions? options,
         IProgress<FileProgress>? fileProgress,
         IProgress<ByteProgress>? byteProgress,
         CancellationToken ct)
@@ -67,7 +68,7 @@ sealed class InstallService : IInstallService
             .ConfigureAwait(false);
 
         // Download everything
-        await _installer.InstallAsync(files, fileProgress, byteProgress, ct)
+        await _installer.InstallAsync(files, options, fileProgress, byteProgress, ct)
             .ConfigureAwait(false);
 
         // Extract native .so/.dll/.dylib files from downloaded classifier JARs.
@@ -78,12 +79,21 @@ sealed class InstallService : IInstallService
         await GameFileExtractor.ExtractNativesAsync(profile, libDir, nativesDir, ct)
             .ConfigureAwait(false);
 
-        // Reconstruct virtual/legacy assets for pre-1.6 Minecraft
+        // Materialise assets under their original names for the pre-1.8 layouts. The extractor
+        // re-reads the index to pick the destination, and no-ops on the modern layout.
         if (LegacyAssetIndex.IsLegacy(profile.AssetIndex))
         {
             var assetsDir = PathUtils.ResolveAssetsDir(paths, gameDir);
-            await _extractor.ReconstructVirtualAssetsAsync(assetsDir, profile.AssetIndex!.Id, version, ct)
+            await _extractor.MaterializeLegacyAssetsAsync(assetsDir, profile.AssetIndex!.Id, gameDir, ct)
                 .ConfigureAwait(false);
         }
     }
+
+    public Task<InstallPlan> DescribeInstallAsync(
+        LaunchProfile profile,
+        string version,
+        PathsConfig paths,
+        string? assetIndexCacheDir = null,
+        CancellationToken ct = default)
+        => _extractor.DescribeInstallAsync(profile, version, paths, _http, assetIndexCacheDir, ct);
 }

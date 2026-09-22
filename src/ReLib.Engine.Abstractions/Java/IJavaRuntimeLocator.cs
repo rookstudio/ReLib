@@ -21,6 +21,11 @@ public interface IJavaRuntimeLocator
     /// <summary>Find any available Java runtime.</summary>
     Task<JavaRuntimeResult?> FindAnyAsync(CancellationToken ct = default);
 
-    /// <summary>Find runtime matching a specific JavaRequirement.</summary>
+    /// <summary>Inspect exactly one Java executable, without falling back to another runtime.</summary>
+    Task<JavaRuntimeResult?> InspectAsync(
+        string javaPath,
+        CancellationToken ct = default);
+
+    /// <summary>Find a runtime matching a specific JavaRequirement.</summary>
     Task<JavaRuntimeResult?> FindAsync(JavaRequirement requirement, CancellationToken ct = default);
 }

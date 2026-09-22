@@ -1,7 +1,7 @@
 namespace ReLib.Engine.Launch;
 
 /// <summary>Shared path resolution helpers for the launch pipeline.</summary>
-public static class PathUtils
+internal static class PathUtils
 {
     /// <summary>Convert a Maven coordinate (group:artifact:version[:classifier]) to a relative JAR path.</summary>
     public static string MavenToRelativePath(string mavenCoordinate)
@@ -10,7 +10,7 @@ public static class PathUtils
         // (e.g. "de.oceanlabs.mcp:mcp_config:1.20.1-20230612.114412@zip"). Split it off first;
         // default to "jar" when absent.
         var extension = "jar";
-        var atIndex = mavenCoordinate.IndexOf('@');
+        var atIndex = mavenCoordinate.IndexOf('@', StringComparison.Ordinal);
         if (atIndex >= 0)
         {
             extension = mavenCoordinate[(atIndex + 1)..];
@@ -34,7 +34,7 @@ public static class PathUtils
             ?? Path.Combine(Environment.CurrentDirectory, "minecraft", version);
     }
 
-    /// <summary>Resolve the natives extraction directory.</summary>
+    /// <summary>Resolve the final instance-local natives extraction directory.</summary>
     public static string ResolveNativesDir(PathsConfig paths, string gameDir)
     {
         return paths.NativesDirectory

@@ -1,6 +1,7 @@
 using FluentAssertions;
 using ReLib.Engine.Launch;
 using ReLib.Engine.Abstractions.Launch;
+using ReLib.Meta.Abstractions.Profiles;
 using Xunit;
 
 namespace ReLib.Engine.Tests;
@@ -29,5 +30,33 @@ public class PathUtilsTests
         PathUtils.MavenToRelativePath("de.oceanlabs.mcp:mcp_config:1.20.1-20230612.114412@zip")
             .Should().Be(
                 "de/oceanlabs/mcp/mcp_config/1.20.1-20230612.114412/mcp_config-1.20.1-20230612.114412.zip");
+    }
+
+    [Fact]
+    public void ResolveNativesDir_CustomFinalDirectory_MatchesPathsConfig()
+    {
+        var paths = new PathsConfig { NativesDirectory = "/instances/test/native-files" };
+
+        PathUtils.ResolveNativesDir(paths, "/instances/test")
+            .Should().Be(paths.GetNativesPath("1.21.1"));
+    }
+
+    [Fact]
+    public void ResolveNativesDir_Default_UsesGameDirectory()
+    {
+        var paths = new PathsConfig();
+        const string gameDir = "/instances/test";
+
+        PathUtils.ResolveNativesDir(paths, gameDir)
+            .Should().Be(Path.Combine(gameDir, "natives"));
+    }
+
+    [Fact]
+    public void GetPlatformDefaults_NativesDirectoryIsFinalDirectory()
+    {
+        var defaults = PathsConfig.GetPlatformDefaults();
+
+        defaults.GetNativesPath("1.21.1").Should().Be(defaults.NativesDirectory);
+        Path.GetFileName(defaults.NativesDirectory).Should().Be("natives");
     }
 }

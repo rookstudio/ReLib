@@ -21,7 +21,8 @@ public sealed record AuthSession
     /// <summary>Skin model: "slim" or null (classic/steve).</summary>
     public string? SkinModel { get; init; }
 
-    /// <summary>User type: "mojang" or "msa".</summary>
+    /// <summary>Provider-defined user type. Common values include <c>mojang</c>, <c>msa</c>,
+    /// and <c>elyby</c>; third-party providers may use other stable values.</summary>
     public string? UserType { get; init; }
 
     /// <summary>Extra claims from identity provider for PlaceholderContext.</summary>

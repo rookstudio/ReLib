@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageDescription>Authentication contracts and session models for ReLib launchers.</PackageDescription>
+    <PackageTags>minecraft;authentication;relib;abstractions</PackageTags>
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>ReLib.Auth.Abstractions</AssemblyName>
     <RootNamespace>ReLib.Auth.Abstractions</RootNamespace>

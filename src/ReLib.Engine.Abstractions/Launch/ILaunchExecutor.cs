@@ -11,15 +11,19 @@ namespace ReLib.Engine.Abstractions.Launch;
 public interface ILaunchExecutor
 {
     /// <summary>Launch the game process. With {@code waitForExit: false} the process is
-    /// started detached (inherits the console, method returns right after start).</summary>
+    /// started detached (inherits the console, method returns right after start).
+    /// <paramref name="paths"/> and per-call <paramref name="options"/> (memory/window/server,
+    /// pre/post hooks) are supplied per call — nothing is baked into the executor.</summary>
     Task<ProcessResult> LaunchAsync(
         LaunchProfile profile,
         PlaceholderContext context,
-        CancellationToken ct = default,
-        bool waitForExit = true);
+        PathsConfig paths,
+        LaunchOptions? options = null,
+        bool waitForExit = true,
+        CancellationToken ct = default);
 
     /// <summary>Build the command line without launching (for --print mode). Runs the same
     /// pipeline as <see cref="LaunchAsync"/> — including Java resolution, which may install
     /// a runtime — and throws the same exceptions.</summary>
-    string BuildCommandLine(LaunchProfile profile, PlaceholderContext context);
+    Task<string> BuildCommandLineAsync(LaunchProfile profile, PlaceholderContext context, CancellationToken ct = default);
 }

@@ -1,7 +1,7 @@
 namespace ReLib.Meta.Resolution.Graph;
 
 /// <summary>Result of a dependency graph resolution.</summary>
-public sealed record DependencyGraphResult
+internal sealed record DependencyGraphResult
 {
     /// <summary>All resolved components in topological order (by Order field).</summary>
     public required IReadOnlyList<MetaComponent> Components { get; init; }

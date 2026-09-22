@@ -2,7 +2,7 @@ using ReLib.Engine.Abstractions.Install;
 namespace ReLib.Engine.Installer.UpdateTasks;
 
 /// <summary>Sets Unix file permissions on a downloaded file. No-op on Windows.</summary>
-public sealed class ChmodTask : IUpdateTask
+internal sealed class ChmodTask : IUpdateTask
 {
     private readonly int _mode;
 

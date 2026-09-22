@@ -82,9 +82,13 @@ public sealed class ContentInstaller : IContentInstaller
             using (var response = await _http.GetAsync(file.DownloadUrl, ct).ConfigureAwait(false))
             {
                 response.EnsureSuccessStatusCode();
-                await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-                await using (var tmp = File.Create(tmpPath))
+                // The HTTP content stream is the one disposal here that can do real work
+                // (draining the rest of the response), so it stays asynchronous; the file
+                // stream is synchronous under the hood, and `using` says so honestly.
+                var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                await using (stream.ConfigureAwait(false))
                 {
+                    using var tmp = File.Create(tmpPath);
                     await stream.CopyToAsync(tmp, ct).ConfigureAwait(false);
                 }
             }

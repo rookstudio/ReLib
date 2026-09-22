@@ -6,7 +6,7 @@ namespace ReLib.Engine.Process.Shell;
 
 /// <summary>Cross-platform shell command runner. Detects the OS at runtime and selects the
 /// appropriate shell — <c>/bin/sh -c</c> on Linux/macOS, <c>cmd.exe /c</c> on Windows.</summary>
-public sealed class SystemShellRunner : IShellCommandRunner
+internal sealed class SystemShellRunner : IShellCommandRunner
 {
     private readonly ILogger? _logger;
 
@@ -24,7 +24,7 @@ public sealed class SystemShellRunner : IShellCommandRunner
 
         var (fileName, arguments) = OperatingSystem.IsWindows()
             ? ("cmd.exe", $"/c \"{command}\"")
-            : ("/bin/sh", $"-c \"{command.Replace("\"", "\\\"")}\"");
+            : ("/bin/sh", $"-c \"{command.Replace("\"", "\\\"", StringComparison.Ordinal)}\"");
 
         _logger?.LogInformation("Running shell command: {FileName} {Arguments} in {WorkingDir}",
             fileName, arguments, workingDirectory);
@@ -59,8 +59,8 @@ public sealed class SystemShellRunner : IShellCommandRunner
 
         // Read stdout and stderr concurrently to avoid deadlock.
         // Do NOT pass ct here — after Kill() closes the pipes, reads complete via EOF naturally.
-        var stdoutTask = process.StandardOutput.ReadToEndAsync();
-        var stderrTask = process.StandardError.ReadToEndAsync();
+        var stdoutTask = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var stderrTask = process.StandardError.ReadToEndAsync(CancellationToken.None);
 
         try
         {

@@ -9,10 +9,10 @@ public static class LoaderTypeExtensions
     /// Returns null for <see cref="LoaderType.Vanilla"/> (no separate loader component).</summary>
     public static string? ToUid(this LoaderType loader) => loader switch
     {
-        LoaderType.Forge => "net.minecraftforge",
-        LoaderType.NeoForge => "net.neoforged",
-        LoaderType.Fabric => "net.fabricmc.fabric-loader",
-        LoaderType.Quilt => "org.quiltmc.quilt-loader",
+        LoaderType.Forge => WellKnownUids.Forge,
+        LoaderType.NeoForge => WellKnownUids.NeoForge,
+        LoaderType.Fabric => WellKnownUids.Fabric,
+        LoaderType.Quilt => WellKnownUids.Quilt,
         LoaderType.Vanilla => null,
         _ => throw new ArgumentException($"Unsupported loader: {loader}", nameof(loader)),
     };

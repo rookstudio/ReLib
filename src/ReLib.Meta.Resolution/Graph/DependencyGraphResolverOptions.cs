@@ -1,7 +1,7 @@
 namespace ReLib.Meta.Resolution.Graph;
 
 /// <summary>Strategy for handling 'suggests' without exact version.</summary>
-public enum SuggestStrategy
+internal enum SuggestStrategy
 {
     /// <summary>Use the version marked as recommended in the index.</summary>
     UseRecommended,
@@ -12,7 +12,7 @@ public enum SuggestStrategy
 }
 
 /// <summary>Strategy for handling 'recommends' references.</summary>
-public enum RecommendStrategy
+internal enum RecommendStrategy
 {
     /// <summary>Apply recommended if available, otherwise skip.</summary>
     UseBestEffort,
@@ -21,7 +21,7 @@ public enum RecommendStrategy
 }
 
 /// <summary>Configuration options for DependencyGraphResolver.</summary>
-public sealed record DependencyGraphResolverOptions
+internal sealed record DependencyGraphResolverOptions
 {
     /// <summary>Strategy for 'suggests' without exact version. Default: UseRecommended.</summary>
     public SuggestStrategy SuggestStrategy { get; init; } = SuggestStrategy.UseRecommended;

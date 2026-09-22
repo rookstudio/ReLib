@@ -1,13 +1,13 @@
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using ReLib.Engine.Abstractions.Java;
+using ReLib.Engine.Abstractions.Launch;
 using ReLib.Engine.Abstractions.Placeholders;
 using ReLib.Engine.Abstractions.Process;
 using ReLib.Engine.Abstractions.Traits;
-using ReLib.Engine.Traits;
-using ReLib.Engine.Abstractions.Launch;
 using ReLib.Engine.Launch.Tiers;
 using ReLib.Engine.Placeholders;
+using ReLib.Engine.Traits;
 using ReLib.Meta.Abstractions.Profiles;
 
 namespace ReLib.Engine.Launch;
@@ -17,9 +17,10 @@ namespace ReLib.Engine.Launch;
 /// pre/post shell hooks. Both public members run the same pipeline, so the printed command
 /// line never diverges from a real launch.
 ///
-/// Constructed once per client with the stable configuration; the caller hands it a resolved
-/// <see cref="LaunchProfile"/> and a pure <see cref="PlaceholderContext"/>.</summary>
-public sealed class LaunchExecutor : ILaunchExecutor
+/// Constructed once per client with the stable pipeline infrastructure; <see cref="PathsConfig"/>
+/// and per-call <see cref="LaunchOptions"/> are supplied by the caller per launch — nothing is
+/// baked into the executor.</summary>
+internal sealed class LaunchExecutor : ILaunchExecutor
 {
     private static readonly Regex LateBoundPlaceholders = new(
         @"\$\{(?<name>classpath|module_path)\}",
@@ -31,9 +32,6 @@ public sealed class LaunchExecutor : ILaunchExecutor
     private readonly PlaceholderResolver _placeholderResolver;
     private readonly ITraitHandler _traitHandler;
     private readonly ILaunchTierStrategies _tierStrategies;
-    private readonly PathsConfig _paths;
-    private readonly string? _preLaunchCommand;
-    private readonly string? _postExitCommand;
     private readonly ILogger? _logger;
 
     /// <param name="javaService">Java runtime resolution service.</param>
@@ -42,9 +40,6 @@ public sealed class LaunchExecutor : ILaunchExecutor
     /// <param name="placeholderResolver">Placeholder resolver.</param>
     /// <param name="traitHandler">Trait applier.</param>
     /// <param name="tierStrategies">Tier → strategy table.</param>
-    /// <param name="paths">Filesystem paths.</param>
-    /// <param name="preLaunchCommand">Optional pre-launch shell command.</param>
-    /// <param name="postExitCommand">Optional post-exit shell command.</param>
     /// <param name="logger">Optional logger.</param>
     public LaunchExecutor(
         IJavaRuntimeService javaService,
@@ -53,9 +48,6 @@ public sealed class LaunchExecutor : ILaunchExecutor
         PlaceholderResolver placeholderResolver,
         ITraitHandler traitHandler,
         ILaunchTierStrategies tierStrategies,
-        PathsConfig paths,
-        string? preLaunchCommand = null,
-        string? postExitCommand = null,
         ILogger<LaunchExecutor>? logger = null)
     {
         _javaService = javaService ?? throw new ArgumentNullException(nameof(javaService));
@@ -64,52 +56,59 @@ public sealed class LaunchExecutor : ILaunchExecutor
         _placeholderResolver = placeholderResolver ?? throw new ArgumentNullException(nameof(placeholderResolver));
         _traitHandler = traitHandler ?? throw new ArgumentNullException(nameof(traitHandler));
         _tierStrategies = tierStrategies ?? throw new ArgumentNullException(nameof(tierStrategies));
-        _paths = paths ?? throw new ArgumentNullException(nameof(paths));
-        _preLaunchCommand = preLaunchCommand;
-        _postExitCommand = postExitCommand;
         _logger = logger;
     }
 
-    /// <summary>Run the full launch pipeline: hooks, Java step, assembly, process start.</summary>
+    /// <summary>Run the full launch pipeline: hooks, Java step, assembly, process start.
+    /// <paramref name="paths"/> and per-call <paramref name="options"/> are supplied by the
+    /// caller — the executor holds no baked paths or hooks.</summary>
     public async Task<ProcessResult> LaunchAsync(
         LaunchProfile profile,
         PlaceholderContext context,
-        CancellationToken ct = default,
-        bool waitForExit = true)
+        PathsConfig paths,
+        LaunchOptions? options = null,
+        bool waitForExit = true,
+        CancellationToken ct = default)
     {
         _logger?.LogInformation("Launching profile tier={Tier} mainClass={MainClass}",
             profile.Tier, profile.MainClass);
 
         // Pre-launch hook
-        if (_preLaunchCommand != null)
+        var preLaunchCommand = options?.PreLaunchCommand;
+        if (preLaunchCommand != null)
         {
             var preResult = await _shellRunner.RunAsync(
-                _preLaunchCommand, context.GamePaths.GameDirectory, ct).ConfigureAwait(false);
+                preLaunchCommand, context.GamePaths.GameDirectory, ct).ConfigureAwait(false);
             if (preResult.ExitCode != 0)
                 throw new InvalidOperationException(
                     $"Pre-launch command failed with exit code {preResult.ExitCode}");
         }
 
-        var javaPath = await ResolveJavaPathAsync(profile, context, ct).ConfigureAwait(false);
+        var javaPath = await ResolveJavaPathAsync(profile, context, paths, ct).ConfigureAwait(false);
         var config = AssembleConfig(profile, context, javaPath);
 
-        var result = await _processLauncher.RunAsync(config, ct, waitForExit).ConfigureAwait(false);
+        var result = await _processLauncher.RunAsync(config, waitForExit, ct).ConfigureAwait(false);
 
         // Post-exit hook (skipped for detached launches — the game is still running)
-        if (_postExitCommand != null && waitForExit)
+        var postExitCommand = options?.PostExitCommand;
+        if (postExitCommand != null && waitForExit)
         {
             await _shellRunner.RunAsync(
-                _postExitCommand, context.GamePaths.GameDirectory, ct).ConfigureAwait(false);
+                postExitCommand, context.GamePaths.GameDirectory, ct).ConfigureAwait(false);
         }
 
         return result;
     }
 
-    /// <summary>Build the command line for verification without executing.</summary>
-    public string BuildCommandLine(LaunchProfile profile, PlaceholderContext context)
+    /// <summary>Build the command line for verification without executing (--print mode).
+    /// Runs the same pipeline as <see cref="LaunchAsync"/> — including Java resolution,
+    /// which may install a runtime — and throws the same exceptions. No paths parameter:
+    /// the print path resolves Java with default paths (the classpath is already in the context).</summary>
+    public async Task<string> BuildCommandLineAsync(
+        LaunchProfile profile, PlaceholderContext context, CancellationToken ct = default)
     {
-        var javaPath = ResolveJavaPathAsync(profile, context, CancellationToken.None)
-            .GetAwaiter().GetResult();
+        var javaPath = await ResolveJavaPathAsync(profile, context, new PathsConfig(), ct)
+            .ConfigureAwait(false);
         var config = AssembleConfig(profile, context, javaPath);
         return _processLauncher.BuildCommandLine(config);
     }
@@ -117,15 +116,20 @@ public sealed class LaunchExecutor : ILaunchExecutor
     /// <summary>The single Java path: explicit context path → ensure (when the profile declares
     /// a requirement) or locate → typed exception. Never a silent "java" fallback.</summary>
     private async Task<string> ResolveJavaPathAsync(
-        LaunchProfile profile, PlaceholderContext context, CancellationToken ct)
+        LaunchProfile profile, PlaceholderContext context, PathsConfig paths, CancellationToken ct)
     {
-        if (context.Runtime.JavaPath != null)
-            return context.Runtime.JavaPath;
-
         var javaReq = profile.JavaRequirement ?? new JavaRequirement();
 
+        if (context.Runtime.JavaPath != null)
+        {
+            var inspected = await _javaService
+                .InspectAsync(context.Runtime.JavaPath, javaReq, ct)
+                .ConfigureAwait(false);
+            return inspected.JavaPath;
+        }
+
         var java = profile.JavaRequirement != null
-            ? await _javaService.ResolveAsync(javaReq, _paths, ct: ct).ConfigureAwait(false)
+            ? await _javaService.ResolveAsync(javaReq, paths, ct: ct).ConfigureAwait(false)
             : await _javaService.LocateAsync(javaReq, ct: ct).ConfigureAwait(false);
 
         _logger?.LogInformation("Resolved Java runtime: {JavaPath}", java.JavaPath);
@@ -151,7 +155,7 @@ public sealed class LaunchExecutor : ILaunchExecutor
             resolvedGameArgs.AddRange(context.Runtime.ExtraGameArguments);
 
         // Hand off to the tier strategy
-        var strategy = _tierStrategies.For(profile.Tier);
+        var strategy = _tierStrategies.Resolve(profile.Tier);
         _logger?.LogDebug("Using tier strategy: {TierStrategy}", strategy.GetType().Name);
         var invocation = strategy.Assemble(profile, context, resolvedJvmArgs, resolvedGameArgs);
 

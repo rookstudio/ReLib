@@ -5,7 +5,7 @@ using ReLib.Meta.Abstractions.Components;
 using ReLib.Meta.Abstractions.Evaluation;
 
 /// <summary>Merges multiple MetaComponent instances into a single LaunchProfile.</summary>
-public sealed class ProfileMerger
+internal sealed class ProfileMerger
 {
     /// <summary>
     /// Merge a list of components into a LaunchProfile (sorted internally by Order ascending).
@@ -16,7 +16,12 @@ public sealed class ProfileMerger
     /// - Traits: unified set; TraitApplier transforms known traits
     /// - AssetIndex, JavaRequirement: from component with lowest Order
     /// </summary>
+    // Instance method on purpose: the merger is a constructor dependency of ReLibClient, which
+    // is what lets a caller substitute the merge step. Making it static because today's
+    // implementation happens to be stateless would dissolve that seam.
+#pragma warning disable CA1822 // Mark members as static
     public LaunchProfile Merge(IReadOnlyList<MetaComponent> components, EvaluationContext? ctx = null)
+#pragma warning restore CA1822
     {
         if (components == null || components.Count == 0)
             throw new ArgumentException("At least one component is required", nameof(components));
@@ -74,7 +79,10 @@ public sealed class ProfileMerger
         var baseComponent = sorted.First();
         var javaRequirement = baseComponent.JavaRequirement;
         var assetIndex = baseComponent.AssetIndex;
-        var clientJarUrl = sorted.Select(c => c.MainJarUrl).FirstOrDefault(u => u != null);
+        // URL, digest and size are taken from the same component. Picking each independently
+        // could pair a digest from one component with a URL from another, which would fail
+        // verification on every download.
+        var mainJarComponent = sorted.FirstOrDefault(c => c.MainJarUrl != null);
 
         // Agents: from all fragments (no rules, always included)
         var agents = sorted
@@ -93,7 +101,9 @@ public sealed class ProfileMerger
             JvmArguments = jvmArgs.AsReadOnly(),
             Libraries = libraries,
             InstallerLibraries = installerLibraries,
-            ClientJarUrl = clientJarUrl,
+            ClientJarUrl = mainJarComponent?.MainJarUrl,
+            ClientJarSha1 = mainJarComponent?.MainJarSha1,
+            ClientJarSize = mainJarComponent?.MainJarSize,
             Traits = traits.AsReadOnly(),
             AssetIndex = assetIndex,
             JavaRequirement = javaRequirement,
@@ -120,8 +130,10 @@ public sealed class ProfileMerger
     }
 
     /// <summary>Filter (by rules when a context is provided) then deduplicate a raw library list.
-    /// Uses a <c>Name → componentOrder</c> dictionary built once from <paramref name="raw"/> to
-    /// avoid the O(N·M) <c>.First()</c> re-lookup pattern.</summary>
+    /// <para>Filtering keeps each entry paired with the component order it arrived with. A
+    /// Name→order dictionary cannot: Mojang publishes some LWJGL versions as two entries under
+    /// one coordinate, so a name maps to more than one entry and the native payload would
+    /// silently inherit the jar entry's order — inverting which component wins.</para></summary>
     private static IReadOnlyList<LibraryEntry> FilterDeduplicateLibraries(
         List<(LibraryEntry library, int componentOrder)> raw,
         EvaluationContext? ctx,
@@ -129,28 +141,24 @@ public sealed class ProfileMerger
     {
         if (raw.Count == 0) return [];
 
+        List<(LibraryEntry library, int componentOrder)> candidates;
         if (ctx == null)
         {
-            // No rule evaluation: deduplicate directly.
-            return dedupByGroupArtifact
-                ? LibraryDeduplicator.DeduplicateByGroupArtifact(raw)
-                : LibraryDeduplicator.DeduplicateByFullCoordinate(raw);
+            // No rule evaluation: deduplicate the raw list directly.
+            candidates = raw;
         }
-
-        // Build a Name→componentOrder dictionary for O(1) re-lookup after filtering.
-        var orderByName = new Dictionary<string, int>(raw.Count, StringComparer.Ordinal);
-        foreach (var (lib, order) in raw)
+        else
         {
-            if (lib.Name != null && !orderByName.ContainsKey(lib.Name))
-                orderByName[lib.Name] = order;
+            candidates = new List<(LibraryEntry, int)>(raw.Count);
+            foreach (var entry in raw)
+            {
+                if (RulesEvaluator.IsAllowed(entry.library.Rules, ctx))
+                    candidates.Add(entry);
+            }
         }
-
-        var filtered = RulesEvaluator.FilterLibraries(raw.Select(t => t.library), ctx)
-            .Select(lib => (lib, orderByName.TryGetValue(lib.Name, out var order) ? order : 0))
-            .ToList();
 
         return dedupByGroupArtifact
-            ? LibraryDeduplicator.DeduplicateByGroupArtifact(filtered)
-            : LibraryDeduplicator.DeduplicateByFullCoordinate(filtered);
+            ? LibraryDeduplicator.DeduplicateByGroupArtifact(candidates)
+            : LibraryDeduplicator.DeduplicateByFullCoordinate(candidates);
     }
 }

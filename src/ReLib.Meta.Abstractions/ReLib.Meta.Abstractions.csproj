@@ -1,7 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageDescription>Metadata models and source contracts used by the ReLib launcher stack.</PackageDescription>
+    <PackageTags>minecraft;metadata;relib;abstractions</PackageTags>
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>ReLib.Meta.Abstractions</AssemblyName>
     <RootNamespace>ReLib.Meta.Abstractions</RootNamespace>
   </PropertyGroup>
+
+  <!-- MinVer stamps AssemblyVersion = {Major}.0.0.0 (0.0.0.0 for this 0.x line) in its own target,
+       overwriting any static value. The published NuGet package of this same 0.1.0-preview.1 has
+       assembly version 0.1.0.0, so consumers that bind to the package (the metadata source plugins)
+       demand 0.1.0.0 at load. A self-contained launcher bundles the source-built assembly, which
+       must therefore present at least 0.1.0.0. Re-stamp it after MinVer, before it is consumed. -->
+  <Target Name="_PinAbstractionsAssemblyVersion" AfterTargets="MinVer;GetAssemblyVersion"
+          BeforeTargets="CoreGenerateAssemblyInfo">
+    <PropertyGroup>
+      <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    </PropertyGroup>
+  </Target>
 </Project>

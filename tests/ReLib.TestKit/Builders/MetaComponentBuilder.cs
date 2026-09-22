@@ -23,6 +23,7 @@ public sealed class MetaComponentBuilder
     private List<RuledArgument> _jvmArguments = new();
     private List<LibraryEntry> _libraries = new();
     private List<LibraryEntry> _installerLibraries = new();
+    private List<LibraryEntry> _moduleLibraries = new();
     private List<string> _tweakers = new();
     private List<string> _agents = new();
     private string? _launchTarget;
@@ -30,6 +31,9 @@ public sealed class MetaComponentBuilder
     private AssetEntry? _assetEntry;
     private string? _releaseTime;
     private string? _releaseType;
+    private string? _mainJarUrl;
+    private string? _mainJarSha1;
+    private long? _mainJarSize;
 
     public MetaComponentBuilder WithUid(string uid) { _uid = uid; return this; }
     public MetaComponentBuilder WithVersion(string v) { _version = v; return this; }
@@ -45,8 +49,18 @@ public sealed class MetaComponentBuilder
     public MetaComponentBuilder WithLegacyArguments(string args) { _legacyArguments = args; return this; }
     public MetaComponentBuilder WithGameArguments(params string[] args) { _gameArguments.Add(new RuledArgument { Values = args }); return this; }
     public MetaComponentBuilder WithJvmArguments(params string[] args) { _jvmArguments.Add(new RuledArgument { Values = args }); return this; }
+
+    /// <summary>Add a game argument that carries OS/feature rules — the shape 1.13+ manifests use
+    /// for <c>--demo</c> and <c>--width/--height</c>. The <c>params string[]</c> overload cannot
+    /// express rules.</summary>
+    public MetaComponentBuilder WithRuledGameArgument(RuledArgument arg) { _gameArguments.Add(arg); return this; }
+
+    /// <summary>Add a JVM argument that carries OS/feature rules — the shape 1.13+ manifests use
+    /// for the Windows heap-dump flag and macOS <c>-XstartOnFirstThread</c>.</summary>
+    public MetaComponentBuilder WithRuledJvmArgument(RuledArgument arg) { _jvmArguments.Add(arg); return this; }
     public MetaComponentBuilder WithLibraries(params LibraryEntry[] libs) { _libraries.AddRange(libs); return this; }
     public MetaComponentBuilder WithInstallerLibraries(params LibraryEntry[] libs) { _installerLibraries.AddRange(libs); return this; }
+    public MetaComponentBuilder WithModuleLibraries(params LibraryEntry[] libs) { _moduleLibraries.AddRange(libs); return this; }
     public MetaComponentBuilder WithTweakers(params string[] tweakers) { _tweakers.AddRange(tweakers); return this; }
     public MetaComponentBuilder WithAgents(params string[] agents) { _agents.AddRange(agents); return this; }
     public MetaComponentBuilder WithLaunchTarget(string target) { _launchTarget = target; return this; }
@@ -54,6 +68,9 @@ public sealed class MetaComponentBuilder
     public MetaComponentBuilder WithAssetEntry(AssetEntry? asset) { _assetEntry = asset; return this; }
     public MetaComponentBuilder WithReleaseTime(string time) { _releaseTime = time; return this; }
     public MetaComponentBuilder WithReleaseType(string type) { _releaseType = type; return this; }
+    public MetaComponentBuilder WithMainJarUrl(string? url) { _mainJarUrl = url; return this; }
+    public MetaComponentBuilder WithMainJarSha1(string? sha1) { _mainJarSha1 = sha1; return this; }
+    public MetaComponentBuilder WithMainJarSize(long? size) { _mainJarSize = size; return this; }
 
     public MetaComponent Build()
     {
@@ -66,6 +83,7 @@ public sealed class MetaComponentBuilder
             JvmArguments = _jvmArguments.AsReadOnly(),
             Libraries = _libraries.AsReadOnly(),
             InstallerLibraries = _installerLibraries.AsReadOnly(),
+            ModuleLibraries = _moduleLibraries.AsReadOnly(),
             Tweakers = _tweakers.AsReadOnly(),
             Agents = _agents.AsReadOnly(),
             LaunchTarget = _launchTarget,
@@ -84,6 +102,9 @@ public sealed class MetaComponentBuilder
             Traits = _traits.AsReadOnly(),
             JavaRequirement = _javaRequirement,
             AssetIndex = _assetEntry,
+            MainJarUrl = _mainJarUrl,
+            MainJarSha1 = _mainJarSha1,
+            MainJarSize = _mainJarSize,
             Fragment = fragment,
             ReleaseTime = _releaseTime,
             ReleaseType = _releaseType,

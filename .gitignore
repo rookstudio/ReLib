@@ -47,3 +47,5 @@ coverage/
 
 ## Sample launcher runtime output
 sample_launcher/
+
+*.snupkg

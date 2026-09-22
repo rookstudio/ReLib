@@ -27,13 +27,25 @@ public sealed class OfflineAuthenticator : IAuthenticator
         _uuid = uuid ?? CreateOfflineUuid(username);
     }
 
-    /// <summary>Produce an offline session for the configured player.</summary>
+    /// <summary>Produce an offline session for the configured player. Silent mode only returns
+    /// an existing valid session. Interactive and refresh modes locally regenerate the same
+    /// deterministic offline identity; refresh performs no OAuth or network operation.</summary>
     public Task<AuthSession> AuthenticateAsync(
         AuthenticateMode mode = AuthenticateMode.Interactive,
         CancellationToken ct = default)
     {
-        if (mode == AuthenticateMode.Silent && _cachedSession?.IsValid == true)
-            return Task.FromResult(_cachedSession);
+        ct.ThrowIfCancellationRequested();
+
+        if (mode == AuthenticateMode.Silent)
+        {
+            if (_cachedSession?.IsValid == true)
+                return Task.FromResult(_cachedSession);
+            throw new AuthSessionUnavailableException(
+                "No cached offline session is available for silent authentication.");
+        }
+
+        if (mode is not AuthenticateMode.Interactive and not AuthenticateMode.Refresh)
+            throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown authentication mode.");
 
         var session = new AuthSession
         {

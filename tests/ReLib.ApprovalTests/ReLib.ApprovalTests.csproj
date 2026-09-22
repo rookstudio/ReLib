@@ -10,6 +10,13 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\ReLib\ReLib.csproj" />
+    <ProjectReference Include="..\..\src\ReLib.Engine.Abstractions\ReLib.Engine.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\ReLib.Engine\ReLib.Engine.csproj" />
+    <ProjectReference Include="..\..\src\ReLib.Meta.Abstractions\ReLib.Meta.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\ReLib.Meta.Resolution\ReLib.Meta.Resolution.csproj" />
+    <ProjectReference Include="..\..\src\ReLib.Auth.Abstractions\ReLib.Auth.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\ReLib.Auth.Offline\ReLib.Auth.Offline.csproj" />
+    <ProjectReference Include="..\..\src\ReLib.Content\ReLib.Content.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="ApprovedApi\**\*.txt" CopyToOutputDirectory="PreserveNewest" />

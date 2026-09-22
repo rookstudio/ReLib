@@ -16,13 +16,39 @@ public interface IGameFileExtractor
         HttpClient http,
         CancellationToken ct);
 
-    /// <summary>Reconstruct virtual assets for legacy versions (pre-1.6).
-    /// Copies asset objects to flat filenames under virtual/{version}/legacy so the game can find them
-    /// by their original path names instead of the hash-based layout. Each version gets its own
-    /// virtual subdirectory to prevent cross-version file conflicts.</summary>
-    Task ReconstructVirtualAssetsAsync(
+    /// <summary>Describe the profile's game-file install as a pure, transcribable
+    /// <see cref="InstallPlan"/> (relative paths, digests, native-extraction and legacy-asset
+    /// actions) — for a caller that materialises files through its own effect system instead of
+    /// letting ReLib download them. Java runtime files are excluded (see
+    /// <see cref="Java.JavaRuntimePlan"/>).
+    ///
+    /// <para>Not a fork of <see cref="ExtractAsync"/>: it runs the same enumeration and reads the
+    /// same asset index, then relativises every path against the game directory implied by
+    /// <paramref name="paths"/>. Like <see cref="ExtractAsync"/> it fetches and caches the asset
+    /// index (the object list cannot be derived from the profile alone) and network reach to it.
+    /// <paramref name="assetIndexCacheDir"/> is where that index is fetched and cached; when given
+    /// it is a cache outside the install target, so a describe call writes nothing into the world
+    /// while the plan's paths stay anchored at the game directory. When null the index caches under
+    /// the assets directory, like the install path.</para></summary>
+    Task<InstallPlan> DescribeInstallAsync(
+        LaunchProfile profile,
+        string version,
+        PathsConfig paths,
+        HttpClient http,
+        string? assetIndexCacheDir = null,
+        CancellationToken ct = default);
+
+    /// <summary>Materialise asset objects under their original names for the pre-1.8 layouts.
+    /// A <c>legacy</c> index ("virtual") is copied to <c>assets/virtual/&lt;index-id&gt;/</c>; a
+    /// <c>pre-1.6</c> index ("map_to_resources") is copied to <c>&lt;gameDir&gt;/resources/</c>,
+    /// which is where those clients look. A no-op for the modern hash-based layout.</summary>
+    /// <param name="assetsDir">Absolute path to the assets root.</param>
+    /// <param name="assetIndexId">Asset index id, e.g. <c>"legacy"</c> or <c>"pre-1.6"</c>.</param>
+    /// <param name="gameDir">Absolute path to the game directory.</param>
+    /// <param name="ct">Cancellation token.</param>
+    Task MaterializeLegacyAssetsAsync(
         string assetsDir,
         string? assetIndexId,
-        string version,
+        string gameDir,
         CancellationToken ct = default);
 }

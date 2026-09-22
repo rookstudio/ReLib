@@ -1,6 +1,9 @@
+using System.Text.Json.Serialization;
+
 namespace ReLib.Meta.Abstractions.Versioning;
 
 /// <summary>Format schema version. Observed values: 1 (meta-launcher).</summary>
+[JsonConverter(typeof(SchemaVersionJsonConverter))]
 public readonly record struct SchemaVersion
 {
     /// <summary>The schema version number (always ≥ 1).</summary>

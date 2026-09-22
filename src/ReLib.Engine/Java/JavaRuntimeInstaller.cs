@@ -10,7 +10,7 @@ namespace ReLib.Engine.Java;
 /// Priority: locator (local) → configured runtime source(s) → fallback locator.
 /// All dependencies are required — defaults live in the composition root
 /// (ReLibClientFactory), not here.</summary>
-public sealed class JavaRuntimeInstaller : IJavaRuntimeInstaller
+internal sealed class JavaRuntimeInstaller : IJavaRuntimeInstaller
 {
     private readonly IJavaRuntimeLocator _locator;
     private readonly IJavaRuntimeSource _source;
@@ -59,8 +59,8 @@ public sealed class JavaRuntimeInstaller : IJavaRuntimeInstaller
             // Source failed — fall through to fallback
         }
 
-        // 3. Final fallback: try any existing Java on the system
-        var fallback = await _locator.FindAnyAsync(ct).ConfigureAwait(false);
+        // 3. One last requirement-aware lookup in case installation exposed a runtime indirectly.
+        var fallback = await _locator.FindAsync(requirement, ct).ConfigureAwait(false);
         return fallback?.JavaPath;
     }
 }

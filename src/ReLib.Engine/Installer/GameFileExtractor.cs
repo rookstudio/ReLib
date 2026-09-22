@@ -10,18 +10,16 @@ using ReLib.Engine.Installer.UpdateTasks;
 using ReLib.Engine.Launch;
 using ReLib.Engine.Abstractions.Launch;
 using ReLib.Engine.Abstractions.Install;
+using ReLib.Meta.Abstractions;
 
 /// <summary>Converts a resolved LaunchProfile into a flat list of GameFileEntry items
 /// ready for the IGameInstaller pipeline.</summary>
-public sealed partial class GameFileExtractor : IGameFileExtractor
+internal sealed class GameFileExtractor : IGameFileExtractor
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
     };
-
-    /// <summary>Base URL for Minecraft asset downloads (hash-prefixed objects).</summary>
-    internal const string AssetDownloadBaseUrl = "https://resources.download.minecraft.net/";
 
     /// <summary>Extract ALL downloadable files for a profile in one pass.</summary>
     /// <param name="profile">Resolved launch profile.</param>
@@ -30,13 +28,28 @@ public sealed partial class GameFileExtractor : IGameFileExtractor
     /// <param name="javaInfo">Java runtime info. Null = skip Java extraction.</param>
     /// <param name="http">HttpClient for asset index download.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task<List<GameFileEntry>> ExtractAsync(
+    public Task<List<GameFileEntry>> ExtractAsync(
         LaunchProfile profile,
         string version,
         PathsConfig paths,
         JavaRuntimeInfo? javaInfo,
         HttpClient http,
         CancellationToken ct)
+        => ExtractCoreAsync(profile, version, paths, javaInfo, http, ct);
+
+    /// <summary>The extraction core. <paramref name="assetIndexCacheDir"/> redirects the asset
+    /// index fetch/cache off the assets layout (a describe caller points it outside the install
+    /// world), and <paramref name="materializeAssetLayout"/> gates pre-creating the layout objects
+    /// directory. Both default to the install behaviour (cache under the assets dir, create it).</summary>
+    private static async Task<List<GameFileEntry>> ExtractCoreAsync(
+        LaunchProfile profile,
+        string version,
+        PathsConfig paths,
+        JavaRuntimeInfo? javaInfo,
+        HttpClient http,
+        CancellationToken ct,
+        string? assetIndexCacheDir = null,
+        bool materializeAssetLayout = true)
     {
         var files = new List<GameFileEntry>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -58,7 +71,9 @@ public sealed partial class GameFileExtractor : IGameFileExtractor
         }
 
         // Assets
-        foreach (var entry in await ExtractAssetsAsync(profile, paths, version, http, ct).ConfigureAwait(false))
+        foreach (var entry in await ExtractAssetsAsync(
+            profile, paths, version, http, ct, assetIndexCacheDir, materializeAssetLayout)
+            .ConfigureAwait(false))
         {
             if (seen.Add(entry.Path))
                 files.Add(entry);
@@ -83,6 +98,165 @@ public sealed partial class GameFileExtractor : IGameFileExtractor
         return files;
     }
 
+    /// <summary>Describe the game-file install as a pure <see cref="InstallPlan"/> (relative paths,
+    /// digests, native-extraction and legacy-asset actions), reusing the same enumeration and asset
+    /// index read as <see cref="ExtractAsync"/>. Java runtime files are excluded.</summary>
+    public async Task<InstallPlan> DescribeInstallAsync(
+        LaunchProfile profile,
+        string version,
+        PathsConfig paths,
+        HttpClient http,
+        string? assetIndexCacheDir = null,
+        CancellationToken ct = default)
+    {
+        var gameDir = Path.GetFullPath(PathUtils.ResolveGameDir(paths, version));
+
+        // Reuse the download enumeration verbatim (no Java: the caller describes its own runtime).
+        // ExtractAsync already collapses fallback-URL duplicates to one entry per target and reads
+        // the asset index, so the plan is a faithful, relativised view of the same file set.
+        // Describe writes nothing into the instance world: the asset index is fetched into
+        // assetIndexCacheDir (a cache outside the world) and no layout directory is created, while
+        // object paths stay anchored at the instance's assets layout.
+        var entries = await ExtractCoreAsync(
+            profile, version, paths, javaInfo: null, http, ct,
+            assetIndexCacheDir: assetIndexCacheDir, materializeAssetLayout: false)
+            .ConfigureAwait(false);
+
+        var files = entries
+            .Select(entry => new InstallFile
+            {
+                RelativePath = Relative(gameDir, entry.Path),
+                Url = entry.Url,
+                Digest = entry.Hash,
+                DigestAlgorithm = entry.HashAlgorithm,
+                Size = entry.Size == 0 ? null : entry.Size,
+                IsAlwaysStale = entry.IsAlwaysStale,
+                // Game files carry no post-tasks (only Java-runtime files get a chmod, and Java is
+                // excluded here), so no Unix mode is ever set on this path.
+                UnixMode = null,
+            })
+            .ToList();
+
+        // ExtractAsync downloads the asset index inline (it must parse it to enumerate objects) and
+        // never returns it as a file entry. A transcribing caller still has to materialise the index
+        // in its own world, so surface it as an explicit file here.
+        if (profile.AssetIndex is { Id: { } assetIndexId, Url: { } assetIndexUrl })
+        {
+            var assetsDir = Path.GetFullPath(paths.AssetsDirectory ?? Path.Combine(gameDir, "assets"));
+            var indexRelative = Relative(gameDir, Path.Combine(assetsDir, "indexes", $"{assetIndexId}.json"));
+            if (!files.Any(f => string.Equals(f.RelativePath, indexRelative, StringComparison.OrdinalIgnoreCase)))
+            {
+                files.Insert(0, new InstallFile
+                {
+                    RelativePath = indexRelative,
+                    Url = assetIndexUrl,
+                    Digest = profile.AssetIndex.Sha1,
+                    DigestAlgorithm = FileHashAlgorithm.Sha1,
+                    Size = profile.AssetIndex.Size == 0 ? null : profile.AssetIndex.Size,
+                });
+            }
+        }
+
+        var natives = DescribeNatives(profile, paths, gameDir, files);
+        var legacyAssets = await DescribeLegacyAssetsAsync(profile, paths, gameDir, version, ct)
+            .ConfigureAwait(false);
+
+        return new InstallPlan { Files = files, Natives = natives, LegacyAssets = legacyAssets };
+    }
+
+    /// <summary>The native classifier jars to unpack, mirroring <see cref="ExtractNativesAsync"/>'s
+    /// selection but described rather than executed. Only sources whose jar is actually a download
+    /// entry are listed, so the extraction never names a file that will not be on disk.</summary>
+    private static IReadOnlyList<NativeLibrarySource> DescribeNatives(
+        LaunchProfile profile, PathsConfig paths, string gameDir, IReadOnlyList<InstallFile> files)
+    {
+        var librariesDir = paths.LibrariesDirectory;
+        var present = new HashSet<string>(files.Select(f => f.RelativePath), StringComparer.OrdinalIgnoreCase);
+        var natives = new List<NativeLibrarySource>();
+
+        foreach (var library in profile.Libraries)
+        {
+            if (library.Natives is null || library.Natives.Natives.Count == 0)
+                continue;
+            var classifier = ResolveNativeClassifier(library.Natives.Natives);
+            if (classifier is null)
+                continue;
+
+            var coordinate = BuildClassifierCoordinate(library.Name, classifier);
+            var nativePath = LibraryPathResolver.ResolveLocalPath(
+                new LibraryEntry { Name = coordinate }, librariesDir);
+            var relative = Relative(gameDir, nativePath);
+            if (!present.Contains(relative))
+                continue; // No downloadable classifier jar — nothing to extract.
+
+            string? digest = null;
+            if (library.Classifiers?.TryGetValue(classifier, out var artifact) == true)
+                digest = artifact.Sha1;
+
+            natives.Add(new NativeLibrarySource
+            {
+                RelativePath = relative,
+                Digest = digest,
+                DigestAlgorithm = FileHashAlgorithm.Sha1,
+                ExtractExcludes = library.ExtractExcludes,
+            });
+        }
+
+        return natives;
+    }
+
+    /// <summary>The legacy-asset materialisation for a pre-1.8 layout, or null for the modern
+    /// layout. Reads the (already-fetched) asset index to build the object copy list, exactly the
+    /// input <see cref="MaterializeLegacyAssetsAsync"/> would act on.</summary>
+    private static async Task<LegacyAssetMaterialization?> DescribeLegacyAssetsAsync(
+        LaunchProfile profile, PathsConfig paths, string gameDir, string version, CancellationToken ct)
+    {
+        var assetIndexId = profile.AssetIndex?.Id;
+        if (string.IsNullOrEmpty(assetIndexId))
+            return null;
+
+        var assetsDir = Path.GetFullPath(paths.AssetsDirectory ?? Path.Combine(gameDir, "assets"));
+        var layout = AssetLayoutResolver.Resolve(assetsDir, assetIndexId);
+        if (layout == AssetLayout.Hashed)
+            return null;
+
+        var objects = new List<LegacyAssetObject>();
+        var indexPath = AssetLayoutResolver.IndexPath(assetsDir, assetIndexId);
+        if (indexPath != null && File.Exists(indexPath))
+        {
+            try
+            {
+                var json = await File.ReadAllTextAsync(indexPath, ct).ConfigureAwait(false);
+                var index = JsonSerializer.Deserialize<AssetIndexJson>(json, JsonOptions);
+                if (index?.Objects != null)
+                {
+                    foreach (var (key, value) in index.Objects)
+                    {
+                        if (string.IsNullOrEmpty(value?.Hash) || value.Hash.Length < 2)
+                            continue;
+                        objects.Add(new LegacyAssetObject { ObjectHash = value.Hash, Name = key });
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // A corrupt index yields no copy list; the modern objects/ tree is still installed.
+            }
+        }
+
+        var destination = AssetLayoutResolver.AssetsRootFor(layout, assetsDir, gameDir, assetIndexId);
+        return new LegacyAssetMaterialization
+        {
+            Layout = layout,
+            DestinationRelativePath = Relative(gameDir, destination),
+            Objects = objects,
+        };
+    }
+
+    /// <summary>A game-directory-relative, forward-slashed spelling of an absolute install path.</summary>
+    private static string Relative(string gameDir, string absolutePath) =>
+        Path.GetRelativePath(gameDir, absolutePath).Replace(Path.DirectorySeparatorChar, '/');
+
     // ── Library extraction ───────────────────────────────────
 
     /// <summary>Turn the profile's launch libraries into download entries.</summary>
@@ -102,45 +276,52 @@ public sealed partial class GameFileExtractor : IGameFileExtractor
         {
             // Some legacy artifacts (LWJGL 2.x jinput-platform, lwjgl-platform) exist only
             // as classifier-specific native JARs — the main JAR artifact itself was never
-            // published.  These entries have a Natives spec but no explicit download URL;
-            // their resolver falls back to LibrariesMinecraftNet where the path 404s.
-            // Skip the non-existent main artifact; native extraction below handles the
-            // classifier JARs.
+            // published. Those entries carry a Natives spec but no download URL, and
+            // ResolveUrl returns null for exactly that shape.
             var url = LibraryPathResolver.ResolveUrl(library);
             var localPath = LibraryPathResolver.ResolveLocalPath(library, librariesDir);
 
-            // Skip libraries with no resolvable URL — native-only artifacts
-            // (jinput-platform, lwjgl-platform) have no main JAR published.
-            if (url == null) continue;
-
-            yield return new GameFileEntry
+            // A null URL suppresses only the main artifact. The natives block below still has to
+            // run: for a native-only entry the classifier JAR is the *whole* download, so
+            // skipping the entry outright would leave 1.6–1.12.2 with no LWJGL natives at all
+            // and the game dying on UnsatisfiedLinkError.
+            if (url != null)
             {
-                Name = library.Name,
-                Path = localPath,
-                Url = url,
-                Hash = library.Sha1 ?? library.Sha256,
-                Size = library.Size ?? 0,
-                IsAlwaysStale = IsNonStandardExtension(library.Name),
-            };
-
-            // Fallback URLs from metadata (alternate repos).  Emitted as separate entries;
-            // the installer deduplicates by path — if the primary succeeds the fallback is
-            // skipped; if the primary 404s the fallback is tried.
-            if (library.FallbackBaseUrls != null)
-            {
-                foreach (var fallback in library.FallbackBaseUrls)
+                yield return new GameFileEntry
                 {
-                    var fallbackUrl = $"{fallback.TrimEnd('/')}/{LibraryPathResolver.MavenToRelativePath(library.Name)}";
-                    if (fallbackUrl == url) continue;
-                    yield return new GameFileEntry
+                    Name = library.Name,
+                    Path = localPath,
+                    Url = url,
+                    Hash = library.Sha1 ?? library.Sha256,
+                    HashAlgorithm = library.Sha1 != null
+                        ? FileHashAlgorithm.Sha1
+                        : FileHashAlgorithm.Sha256,
+                    Size = library.Size ?? 0,
+                    IsAlwaysStale = IsNonStandardExtension(library.Name),
+                };
+
+                // Fallback URLs from metadata (alternate repos).  Emitted as separate entries;
+                // the installer deduplicates by path — if the primary succeeds the fallback is
+                // skipped; if the primary 404s the fallback is tried.
+                if (library.FallbackBaseUrls != null)
+                {
+                    foreach (var fallback in library.FallbackBaseUrls)
                     {
-                        Name = library.Name,
-                        Path = localPath,
-                        Url = fallbackUrl,
-                        Hash = library.Sha1 ?? library.Sha256,
-                        Size = library.Size ?? 0,
-                        IsAlwaysStale = IsNonStandardExtension(library.Name),
-                    };
+                        var fallbackUrl = $"{fallback.TrimEnd('/')}/{LibraryPathResolver.MavenToRelativePath(library.Name)}";
+                        if (fallbackUrl == url) continue;
+                        yield return new GameFileEntry
+                        {
+                            Name = library.Name,
+                            Path = localPath,
+                            Url = fallbackUrl,
+                            Hash = library.Sha1 ?? library.Sha256,
+                            HashAlgorithm = library.Sha1 != null
+                                ? FileHashAlgorithm.Sha1
+                                : FileHashAlgorithm.Sha256,
+                            Size = library.Size ?? 0,
+                            IsAlwaysStale = IsNonStandardExtension(library.Name),
+                        };
+                    }
                 }
             }
 
@@ -167,17 +348,19 @@ public sealed partial class GameFileExtractor : IGameFileExtractor
                     }
                     else
                     {
+                        // No classifier metadata: rebuild the URL from the classifier coordinate
+                        // against the entry's Maven base, defaulting to Mojang's repository, which
+                        // hosts the legacy natives-* JARs. The main artifact's own Url is
+                        // deliberately not reused — it points at a different file.
                         var nativeLib = new LibraryEntry
                         {
-                            Name = nativeName,
-                            MavenBaseUrl = library.MavenBaseUrl,
-                            Url = library.Url,
+                            Name = nativeCoordinate,
+                            MavenBaseUrl = library.MavenBaseUrl ?? MavenRepositories.LibrariesMinecraftNet,
                         };
                         nativeUrl = LibraryPathResolver.ResolveUrl(nativeLib);
-                        // Fallback: no classifier-specific metadata available.
-                        // Set hash to null so the installer skips SHA-1 verification
-                        // rather than using the main artifact's hash (which would
-                        // always fail since the native JAR is a different file).
+                        // Hash stays null so the installer skips SHA-1 verification rather than
+                        // applying the main artifact's hash, which would always fail — the native
+                        // JAR is a different file.
                         nativeHash = null;
                         nativeSize = null;
                     }
@@ -191,14 +374,20 @@ public sealed partial class GameFileExtractor : IGameFileExtractor
                         },
                         librariesDir);
 
-                    yield return new GameFileEntry
+                    // A native-only entry with neither classifier metadata nor a Maven base URL
+                    // has nowhere to download from. Emitting Url = null! would hand the installer
+                    // a NullReferenceException at request time; skip it instead.
+                    if (nativeUrl != null)
                     {
-                        Name = nativeName,
-                        Path = nativePath,
-                        Url = nativeUrl!,
-                        Hash = nativeHash,
-                        Size = nativeSize ?? 0,
-                    };
+                        yield return new GameFileEntry
+                        {
+                            Name = nativeName,
+                            Path = nativePath,
+                            Url = nativeUrl,
+                            Hash = nativeHash,
+                            Size = nativeSize ?? 0,
+                        };
+                    }
                 }
             }
         }
@@ -221,7 +410,8 @@ public sealed partial class GameFileExtractor : IGameFileExtractor
             Name = $"{version}.jar",
             Path = localPath,
             Url = url,
-            Hash = null, // no hash available for client jar
+            Hash = profile.ClientJarSha1,
+            Size = profile.ClientJarSize ?? 0,
         };
     }
 
@@ -288,4 +478,402 @@ public sealed partial class GameFileExtractor : IGameFileExtractor
             ? $"{parts[0]}:{parts[1]}:{parts[2]}:{classifier}"
             : $"{mavenName}:{classifier}";
     }
+    /// <summary>Download the asset index and produce GameFileEntry items for each asset object.</summary>
+    internal static async Task<List<GameFileEntry>> ExtractAssetsAsync(
+        LaunchProfile profile, PathsConfig paths, string version, HttpClient http, CancellationToken ct,
+        string? indexCacheDir = null, bool createLayoutDirs = true)
+    {
+        var assetIndex = profile.AssetIndex;
+        if (assetIndex?.Url == null || assetIndex.Id == null)
+            return [];
+
+        var assetsDir = Path.GetFullPath(paths.AssetsDirectory
+            ?? Path.Combine(PathUtils.ResolveGameDir(paths, version), "assets"));
+
+        // The object download entries always point at the game's assets layout, so their relative
+        // paths stay instance-anchored. The index JSON, in contrast, is fetched and read from
+        // indexCacheDir when one is given — a describe caller redirects it to a cache outside the
+        // instance world so planning writes nothing there — and only the install path (createLayoutDirs)
+        // pre-creates the layout objects directory it is about to fill.
+        var objectsDir = Path.Combine(assetsDir, "objects");
+        var indexesDir = Path.Combine(
+            indexCacheDir is null ? assetsDir : Path.GetFullPath(indexCacheDir), "indexes");
+
+        Directory.CreateDirectory(indexesDir);
+        if (createLayoutDirs)
+            Directory.CreateDirectory(objectsDir);
+
+        // Ensure the asset index JSON is on disk before parsing the object list from it.
+        // The index must be parsed to enumerate the individual asset objects, so it is
+        // downloaded here (it is small, ~hundreds of KB) rather than queued through the
+        // installer pipeline.
+        var indexPath = Path.Combine(indexesDir, $"{assetIndex.Id}.json");
+        if (!await IsIndexCurrentAsync(indexPath, assetIndex.Sha1, ct).ConfigureAwait(false))
+            await DownloadIndexAsync(indexPath, assetIndex.Url, assetIndex.Sha1, http, ct).ConfigureAwait(false);
+
+        var entries = new List<GameFileEntry>();
+
+        // Parse the (now present) index into per-object download entries (once).
+        if (TryParseAssetIndex(indexPath, objectsDir, out var objects))
+            entries.AddRange(objects);
+
+        // Legacy layouts (virtual / map_to_resources) need the objects materialised under their
+        // original names, but only after the downloads land — MaterializeLegacyAssetsAsync does
+        // that, called from the install pipeline once this list has been fetched.
+        return entries;
+    }
+
+    /// <summary>True when the asset index file exists on disk and, when a SHA-1 is known,
+    /// its content matches it.</summary>
+    private static async Task<bool> IsIndexCurrentAsync(string indexPath, string sha1, CancellationToken ct)
+    {
+        if (!File.Exists(indexPath))
+            return false;
+
+        if (string.IsNullOrEmpty(sha1))
+            return false; // No hash to verify against — re-download rather than trust a stale file.
+
+        using var stream = File.OpenRead(indexPath);
+        var hash = await System.Security.Cryptography.SHA1.HashDataAsync(stream, ct).ConfigureAwait(false);
+        return Convert.ToHexStringLower(hash) == sha1.ToLowerInvariant();
+    }
+
+    /// <summary>Download the asset index JSON to <paramref name="indexPath"/>, verifying the
+    /// SHA-1 when one is provided. A failed or mismatched download throws.</summary>
+    private static async Task DownloadIndexAsync(
+        string indexPath, string url, string sha1, HttpClient http, CancellationToken ct)
+    {
+        var dir = Path.GetDirectoryName(indexPath);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        // The index previously flowed through the retrying parallel installer pipeline;
+        // fetched here once, add bounded retries so a single transient blip (DNS, reset,
+        // 5xx, timeout) does not abort the entire install.
+        const int maxAttempts = 3;
+        Exception? last = null;
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var tempPath = indexPath + ".tmp";
+            try
+            {
+                using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct)
+                    .ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+
+                var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                await using (stream.ConfigureAwait(false))
+                {
+                    using var file = File.Create(tempPath);
+                    await stream.CopyToAsync(file, ct).ConfigureAwait(false);
+                }
+
+                if (!string.IsNullOrEmpty(sha1))
+                {
+                    using var verify = File.OpenRead(tempPath);
+                    var hash = await System.Security.Cryptography.SHA1.HashDataAsync(verify, ct).ConfigureAwait(false);
+                    if (Convert.ToHexStringLower(hash) != sha1.ToLowerInvariant())
+                        throw new InvalidDataException($"SHA-1 mismatch for asset index {url}");
+                }
+
+                File.Move(tempPath, indexPath, overwrite: true);
+                return;
+            }
+            catch (InvalidDataException)
+            {
+                // Deterministic content mismatch — retrying cannot fix it.
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { /* best effort */ }
+                throw;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // Network timeout, not caller cancellation — retry.
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { /* best effort */ }
+                last = new IOException($"Timed out downloading asset index {url}");
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException)
+            {
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { /* best effort */ }
+                last = ex;
+            }
+        }
+
+        throw last ?? new IOException($"Failed to download asset index {url}");
+    }
+
+    /// <summary>Materialise the asset objects for a legacy layout under their original names.
+    ///
+    /// <para>Pre-1.8 clients cannot read the hash-based <c>objects/</c> tree. A <c>legacy</c> index
+    /// ("virtual") wants a flat copy at <c>assets/virtual/&lt;index-id&gt;/</c>; a <c>pre-1.6</c>
+    /// index ("map_to_resources") wants it at <c>&lt;gameDir&gt;/resources/</c>. Both destinations
+    /// come from <see cref="AssetLayoutResolver"/>, the same source the <c>--assetsDir</c>
+    /// placeholder reads, so the copy always lands where the game will look.</para>
+    ///
+    /// <para>A no-op for the modern hash-based layout. Individual files that cannot be copied are
+    /// skipped rather than failing the install — a partially materialised tree still boots.</para></summary>
+    /// <param name="assetsDir">Absolute path to the assets root (the folder holding
+    /// <c>indexes/</c> and <c>objects/</c>).</param>
+    /// <param name="assetIndexId">Asset index id, e.g. <c>"legacy"</c>.</param>
+    /// <param name="gameDir">Absolute path to the game directory, the parent of
+    /// <c>resources/</c> for the <c>map_to_resources</c> layout.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task MaterializeLegacyAssetsAsync(
+        string assetsDir, string? assetIndexId, string gameDir, CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(assetIndexId))
+            return;
+
+        var layout = AssetLayoutResolver.Resolve(assetsDir, assetIndexId);
+        if (layout == AssetLayout.Hashed)
+            return;
+
+        var objectsDir = Path.Combine(assetsDir, "objects");
+        if (!Directory.Exists(objectsDir))
+            return;
+
+        var indexPath = AssetLayoutResolver.IndexPath(assetsDir, assetIndexId);
+        if (indexPath == null || !File.Exists(indexPath))
+            return;
+
+        AssetIndexJson? index;
+        try
+        {
+            var json = await File.ReadAllTextAsync(indexPath, ct).ConfigureAwait(false);
+            index = JsonSerializer.Deserialize<AssetIndexJson>(json, JsonOptions);
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+
+        if (index?.Objects == null)
+            return;
+
+        var destination = AssetLayoutResolver.AssetsRootFor(layout, assetsDir, gameDir, assetIndexId);
+        Directory.CreateDirectory(destination);
+
+        foreach (var (key, value) in index.Objects)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            if (string.IsNullOrEmpty(value?.Hash) || value.Hash.Length < 2)
+                continue;
+
+            var objectPath = Path.Combine(objectsDir, value.Hash[..2], value.Hash);
+            if (!File.Exists(objectPath))
+                continue;
+
+            var destinationPath = Path.Combine(destination, key);
+            if (File.Exists(destinationPath))
+                continue;
+
+            var destinationFileDir = Path.GetDirectoryName(destinationPath);
+            if (destinationFileDir != null)
+                Directory.CreateDirectory(destinationFileDir);
+
+            try
+            {
+                File.Copy(objectPath, destinationPath, overwrite: false);
+            }
+            catch (IOException)
+            {
+                // Another process materialising the same shared tree — its copy is as good as ours.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Permission issue — skip this file.
+            }
+        }
+    }
+
+    // Explicit interface implementation — delegates to the static method
+    // so existing callers can keep using GameFileExtractor.MaterializeLegacyAssetsAsync(...).
+    Task IGameFileExtractor.MaterializeLegacyAssetsAsync(
+        string assetsDir, string? assetIndexId, string gameDir, CancellationToken ct)
+        => MaterializeLegacyAssetsAsync(assetsDir, assetIndexId, gameDir, ct);
+
+    /// <summary>Try to parse a cached asset index JSON file and produce asset entry objects.
+    /// Returns false when the file is missing, corrupt, or empty.</summary>
+    private static bool TryParseAssetIndex(string indexPath, string objectsDir, out List<GameFileEntry> entries)
+    {
+        entries = [];
+
+        if (!File.Exists(indexPath))
+            return false;
+
+        try
+        {
+            var json = File.ReadAllText(indexPath);
+            var index = JsonSerializer.Deserialize<AssetIndexJson>(json, JsonOptions);
+            if (index?.Objects == null || index.Objects.Count == 0)
+                return false;
+
+            foreach (var (key, value) in index.Objects)
+            {
+                var hash = value.Hash;
+                if (string.IsNullOrEmpty(hash))
+                    continue;
+
+                var prefix = hash[..2];
+                var assetPath = Path.Combine(objectsDir, prefix, hash);
+                var assetUrl = MinecraftAssetStore.ObjectUrl(hash);
+
+                entries.Add(new GameFileEntry
+                {
+                    Name = $"asset/{key}",
+                    Path = assetPath,
+                    Url = assetUrl,
+                    Hash = hash,
+                    Size = value.Size,
+                });
+            }
+
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    // ── Asset index JSON models ──────────────────────────────
+
+    internal sealed record AssetIndexJson
+    {
+        public bool Virtual { get; init; }
+        public Dictionary<string, AssetObjectJson>? Objects { get; init; }
+    }
+
+    internal sealed record AssetObjectJson
+    {
+        public string? Hash { get; init; }
+        public long Size { get; init; }
+    }
+    /// <summary>Extract native .so/.dll/.dylib files from classifier JARs to the natives directory.
+    /// Required for LWJGL 2-era profiles; LWJGL 3 handles this at runtime.</summary>
+    /// <param name="profile">Resolved launch profile containing native library entries.</param>
+    /// <param name="librariesDir">Absolute path to the libraries directory.</param>
+    /// <param name="nativesDir">Absolute path to the natives extraction directory.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task ExtractNativesAsync(
+        LaunchProfile profile, string librariesDir, string nativesDir, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        var resolvedLibrariesDir = Path.GetFullPath(librariesDir);
+        var resolvedNativesDir = Path.GetFullPath(nativesDir);
+
+        foreach (var library in profile.Libraries)
+        {
+            if (library.Natives == null || library.Natives.Natives.Count == 0)
+                continue;
+
+            var classifier = ResolveNativeClassifier(library.Natives.Natives);
+            if (classifier == null)
+                continue;
+
+            var nativeName = BuildClassifierCoordinate(library.Name, classifier);
+            var nativePath = LibraryPathResolver.ResolveLocalPath(
+                new LibraryEntry { Name = nativeName }, resolvedLibrariesDir);
+
+            if (!File.Exists(nativePath))
+                continue;
+
+            try
+            {
+                await ExtractNativesFromJarAsync(nativePath, resolvedNativesDir, library.ExtractExcludes, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (InvalidDataException)
+            {
+                // Corrupt JAR — skip this native library
+            }
+            catch (IOException)
+            {
+                // I/O error reading JAR — skip this native library
+            }
+        }
+    }
+
+    /// <summary>Extract native files from a JAR to the natives directory, excluding any files
+    /// listed in <paramref name="extractExcludes"/>.</summary>
+    private static async Task ExtractNativesFromJarAsync(
+        string jarPath, string nativesDir, IReadOnlyList<string> extractExcludes, CancellationToken ct)
+    {
+        using var stream = new FileStream(jarPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
+
+        // Build set of excluded paths for O(1) lookup.
+        var excludes = extractExcludes.Count > 0
+            ? new HashSet<string>(extractExcludes, StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        Directory.CreateDirectory(nativesDir);
+
+        foreach (var entry in archive.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            // Only extract native library files (.so, .dll, .dylib)
+            var ext = Path.GetExtension(entry.Name);
+            if (ext is not (".so" or ".dll" or ".dylib"))
+                continue;
+
+            // Check extract excludes
+            if (excludes?.Contains(entry.FullName) == true)
+                continue;
+
+            // Native JARs may contain nested paths, but only the file name belongs in the flat
+            // extraction directory passed to java.library.path.
+            var destPath = SafePath.ResolveWithinRoot(nativesDir, entry.Name);
+
+            try
+            {
+                await entry.ExtractToFileAsync(destPath, overwrite: true, ct).ConfigureAwait(false);
+            }
+            catch (IOException)
+            {
+                // File already exists and is in use — skip
+            }
+
+            // Make extracted files executable on Unix
+            if (!OperatingSystem.IsWindows())
+            {
+                try
+                {
+                    File.SetUnixFileMode(destPath,
+                        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                        UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                        UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+                }
+                catch
+                {
+                    // Platform may not support UnixFileMode — skip
+                }
+            }
+        }
+    }
+
+    /// <summary>Resolve the platform-specific classifier name from a natives dictionary.
+    /// The dictionary maps OS names to classifier suffixes
+    /// (e.g. "linux" → "natives-linux", "windows" → "natives-windows").
+    /// <para>The architecture-qualified name is tried first and the OS family second, because
+    /// metadata uses both: LWJGL's ARM variants key their map on <c>"linux-arm64"</c> /
+    /// <c>"osx-arm64"</c> alone, while everything published before the ARM ports keys on the bare
+    /// family. Falling back to the family is what lets an Apple Silicon or ARM Linux machine use an
+    /// x86_64 build under emulation instead of finding no classifier and silently shipping no
+    /// natives.</para>
+    /// Values may contain the placeholder <c>${arch}</c>, replaced with <c>"64"</c> or <c>"32"</c>
+    /// based on the current process's bitness.</summary>
+    internal static string? ResolveNativeClassifier(IReadOnlyDictionary<string, string>? natives)
+        => ResolveNativeClassifier(natives, Platform.OsName);
+
+    /// <param name="natives">OS name → classifier suffix map from the metadata.</param>
+    /// <param name="osName">OS name to resolve for, in <see cref="Platform.OsName"/> form.</param>
+    internal static string? ResolveNativeClassifier(
+        IReadOnlyDictionary<string, string>? natives, string osName)
+        => natives is null || natives.Count == 0
+            ? null
+            : new NativeLibrarySpec { Natives = natives }.ResolveClassifier(osName);
 }

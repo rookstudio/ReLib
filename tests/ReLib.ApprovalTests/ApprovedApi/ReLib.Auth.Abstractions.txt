@@ -1,0 +1,56 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib.Auth.Abstractions
+{
+    public sealed class AuthFlowInterruptedException : ReLib.Auth.Abstractions.AuthenticationException
+    {
+        public AuthFlowInterruptedException(string? message = null) { }
+    }
+    public sealed class AuthRefreshUnavailableException : ReLib.Auth.Abstractions.AuthenticationException
+    {
+        public AuthRefreshUnavailableException(string? message = null) { }
+    }
+    public sealed class AuthSession : System.IEquatable<ReLib.Auth.Abstractions.AuthSession>
+    {
+        public AuthSession() { }
+        public required string AccessToken { get; init; }
+        public System.DateTimeOffset? ExpiryUtc { get; init; }
+        public System.Collections.Generic.IReadOnlyDictionary<string, string>? ExtraClaims { get; init; }
+        public bool IsValid { get; }
+        public string? RefreshToken { get; init; }
+        public string? SkinModel { get; init; }
+        public string? SkinUrl { get; init; }
+        public string? UserType { get; init; }
+        public required string Username { get; init; }
+        public required string Uuid { get; init; }
+    }
+    public sealed class AuthSessionUnavailableException : ReLib.Auth.Abstractions.AuthenticationException
+    {
+        public AuthSessionUnavailableException(string? message = null) { }
+    }
+    public sealed class AuthTokenExpiredException : ReLib.Auth.Abstractions.AuthenticationException
+    {
+        public AuthTokenExpiredException(string? message = null) { }
+    }
+    public enum AuthenticateMode
+    {
+        Interactive = 0,
+        Silent = 1,
+        Refresh = 2,
+    }
+    public abstract class AuthenticationException : System.Exception
+    {
+        protected AuthenticationException(string message, System.Exception? inner = null) { }
+    }
+    public interface IAuthenticator
+    {
+        System.Threading.Tasks.Task<ReLib.Auth.Abstractions.AuthSession> AuthenticateAsync(ReLib.Auth.Abstractions.AuthenticateMode mode = 0, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<bool> HasValidSessionAsync(System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task LogoutAsync(System.Threading.CancellationToken ct = default);
+    }
+    public sealed class SessionResolutionException : ReLib.Auth.Abstractions.AuthenticationException
+    {
+        public SessionResolutionException(string message) { }
+        public SessionResolutionException(string message, System.Exception inner) { }
+    }
+}

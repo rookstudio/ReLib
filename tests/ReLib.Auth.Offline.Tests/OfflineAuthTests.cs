@@ -122,6 +122,27 @@ public class OfflineAuthTests
     }
 
     [Fact]
+    public async Task SilentMode_WithoutCachedSession_ThrowsTypedFailure()
+    {
+        var auth = new OfflineAuthenticator("Steve");
+
+        var act = () => auth.AuthenticateAsync(AuthenticateMode.Silent);
+
+        await act.Should().ThrowAsync<AuthSessionUnavailableException>();
+    }
+
+    [Fact]
+    public async Task RefreshMode_RegeneratesLocalSessionWithoutNetworkSemantics()
+    {
+        var auth = new OfflineAuthenticator("Steve");
+
+        var session = await auth.AuthenticateAsync(AuthenticateMode.Refresh);
+
+        session.Username.Should().Be("Steve");
+        session.AccessToken.Should().Be("offline");
+    }
+
+    [Fact]
     public void Constructor_EmptyUsername_Throws()
     {
         var act = () => new OfflineAuthenticator("");

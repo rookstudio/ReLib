@@ -9,27 +9,44 @@ namespace ReLib.Engine.Java;
 /// Resolve → install (when configured) → locate → <see cref="JavaRuntimeNotFoundException"/>.
 /// The manifest-component lookup is best-effort — the runtime path is the primary contract,
 /// the component is only used by the install pipeline to download runtime files.</summary>
-public sealed class JavaRuntimeService : IJavaRuntimeService
+internal sealed class JavaRuntimeService : IJavaRuntimeService
 {
     private readonly IJavaRuntimeLocator _locator;
     private readonly IJavaRuntimeInstaller? _installer;
     private readonly IJavaRuntimeManifestResolver? _manifestResolver;
+    private readonly IJavaRuntimeSource? _source;
     private readonly ILogger? _logger;
 
     /// <param name="locator">Locator for already-installed runtimes.</param>
     /// <param name="installer">Optional installer used by ResolveAsync; null = locate-only.</param>
     /// <param name="manifestResolver">Optional resolver for the Java manifest component.</param>
+    /// <param name="source">Optional managed runtime source used for pure descriptions.</param>
     /// <param name="logger">Optional logger.</param>
     public JavaRuntimeService(
         IJavaRuntimeLocator locator,
         IJavaRuntimeInstaller? installer = null,
         IJavaRuntimeManifestResolver? manifestResolver = null,
+        IJavaRuntimeSource? source = null,
         ILogger<JavaRuntimeService>? logger = null)
     {
         _locator = locator ?? throw new ArgumentNullException(nameof(locator));
         _installer = installer;
         _manifestResolver = manifestResolver;
+        _source = source;
         _logger = logger;
+    }
+
+    /// <summary>Describe a managed runtime without downloading artifacts or writing to disk.</summary>
+    public async Task<JavaRuntimePlan> DescribeAsync(
+        JavaRequirement requirement,
+        CancellationToken ct = default)
+    {
+        if (_source == null)
+            throw new JavaRuntimeNotFoundException("No managed Java runtime source is configured.");
+
+        var plan = await _source.DescribeAsync(requirement, ct).ConfigureAwait(false);
+        return plan ?? throw new JavaRuntimeNotFoundException(
+            $"No managed Java runtime matching '{requirement}' is available.");
     }
 
     /// <summary>Locate an already-installed runtime; throws if none matches.</summary>
@@ -43,6 +60,28 @@ public sealed class JavaRuntimeService : IJavaRuntimeService
 
         throw new JavaRuntimeNotFoundException(
             $"No Java runtime matching '{requirement}' is installed.");
+    }
+
+    /// <summary>Inspect one explicit runtime and require it to satisfy the requirement.</summary>
+    public async Task<JavaRuntimeResolution> InspectAsync(
+        string javaPath,
+        JavaRequirement requirement,
+        CancellationToken ct = default)
+    {
+        var found = await _locator.InspectAsync(javaPath, ct).ConfigureAwait(false);
+        if (found is null)
+            throw new JavaRuntimeNotFoundException(
+                $"Java runtime '{javaPath}' could not be verified from its release manifest.");
+
+        if (requirement.MajorVersions.Count > 0
+            && !requirement.MajorVersions.Contains(found.MajorVersion))
+        {
+            throw new JavaRuntimeNotFoundException(
+                $"Java runtime '{found.JavaPath}' is major {found.MajorVersion}; the profile requires "
+                + $"{string.Join(" or ", requirement.MajorVersions)}.");
+        }
+
+        return new JavaRuntimeResolution { JavaPath = found.JavaPath };
     }
 
     /// <summary>Ensure a runtime is available (install if needed), returning its path + component.</summary>

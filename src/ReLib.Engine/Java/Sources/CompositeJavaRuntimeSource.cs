@@ -8,7 +8,7 @@ namespace ReLib.Engine.Java.Sources;
 
 /// <summary>Chains multiple <see cref="IJavaRuntimeSource"/> instances in order.
 /// Each source is tried in sequence; the first non-null result wins.</summary>
-public sealed class CompositeJavaRuntimeSource : IJavaRuntimeSource
+internal sealed class CompositeJavaRuntimeSource : IJavaRuntimeSource
 {
     private readonly IReadOnlyList<IJavaRuntimeSource> _sources;
     private readonly ILogger? _logger;
@@ -26,6 +26,32 @@ public sealed class CompositeJavaRuntimeSource : IJavaRuntimeSource
         var list = sources?.ToList() ?? throw new ArgumentNullException(nameof(sources));
         _sources = list.AsReadOnly();
         _logger = logger;
+    }
+
+    /// <summary>Describe the first runtime offered by the source chain.</summary>
+    public async Task<JavaRuntimePlan?> DescribeAsync(
+        JavaRequirement requirement,
+        CancellationToken ct = default)
+    {
+        foreach (var source in _sources)
+        {
+            try
+            {
+                var result = await source.DescribeAsync(requirement, ct).ConfigureAwait(false);
+                if (result != null)
+                    return result;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (InvalidDataException) { throw; }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex,
+                    "Java runtime source {SourceType} could not describe a runtime; trying next source.",
+                    source.GetType().Name);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Try each source in order; returns the first installed runtime path.</summary>

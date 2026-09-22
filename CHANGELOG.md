@@ -7,6 +7,10 @@ Release notes are auto-generated from PRs and mirrored here.
 
 ## [Unreleased]
 
+- Hardened archive extraction against path traversal and made Java extraction cancellation-aware.
+- Aligned native-library paths and ReLib.Content package versioning with the shared contract.
+- Added strict typed authentication failures for cache-only and refresh-only modes.
+
 ### Changed
 
 - **Public API hardened (pre-1.0):**
@@ -19,7 +23,9 @@ Release notes are auto-generated from PRs and mirrored here.
 
 ### Added
 
-- OSS foundation: `LICENSE` (MIT), `README`, `CONTRIBUTING`, `SECURITY`, `CODE_OF_CONDUCT`, issue/PR templates.
+- OSS foundation: `LICENSE` (MIT), `README`, and `CONTRIBUTING` (build, test, API-freeze and
+  contribution-provenance rules). Conduct policy, security reporting and issue/PR templates come
+  from the org-level [`ReLauncherMC/.github`](https://github.com/ReLauncherMC/.github) defaults.
 - CI (`build` + `test` + `format` gate) and tag-gated NuGet release workflow with GitHub Releases.
 - NuGet package metadata (readme, license expression, repository URL) on all packable projects.
 - Sample launcher: new `--source upstream` mode composes Mojang piston-meta with all upstream loader APIs (Fabric, Quilt, Forge, NeoForge, LiteLoader) for real-metadata testing, plus clean typed error reporting (`ComponentNotFound` / `MetaSource` / cancellation instead of raw stack traces).

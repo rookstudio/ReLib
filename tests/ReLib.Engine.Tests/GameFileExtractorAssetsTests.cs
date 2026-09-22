@@ -49,7 +49,7 @@ public class GameFileExtractorAssetsTests
         File.Exists(Path.Combine(assetsDir, "indexes", "test.json")).Should().BeTrue();
 
         var objects = entries
-            .Where(e => e.Name.StartsWith("asset/"))
+            .Where(e => e.Name.StartsWith("asset/", StringComparison.Ordinal))
             .ToList();
 
         objects.Should().HaveCount(2);
@@ -90,7 +90,7 @@ public class GameFileExtractorAssetsTests
         var entries = await extractor.ExtractAsync(
             profile, "1.20.4", paths, javaInfo: null, new HttpClient(handler), CancellationToken.None);
 
-        entries.Where(e => e.Name.StartsWith("asset/")).Should().HaveCount(2);
+        entries.Where(e => e.Name.StartsWith("asset/", StringComparison.Ordinal)).Should().HaveCount(2);
     }
 
     /// <summary>Disposable temp directory that cleans up after the test.</summary>

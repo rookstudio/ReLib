@@ -6,7 +6,7 @@ using ReLib.Engine.Abstractions.Process;
 namespace ReLib.Engine.Process;
 
 /// <summary>Launches Java processes via System.Diagnostics.Process.</summary>
-public sealed class ProcessLauncher : IProcessLauncher
+internal sealed class ProcessLauncher : IProcessLauncher
 {
     private readonly ILogger? _logger;
 
@@ -17,8 +17,8 @@ public sealed class ProcessLauncher : IProcessLauncher
     }
 
     /// <summary>Start a Java process and (optionally) wait for exit with captured output.</summary>
-    public async Task<ProcessResult> RunAsync(ProcessLaunchConfig config, CancellationToken ct = default,
-        bool waitForExit = true)
+    public async Task<ProcessResult> RunAsync(ProcessLaunchConfig config, bool waitForExit = true,
+        CancellationToken ct = default)
     {
         var startTime = DateTime.UtcNow;
         _logger?.LogInformation("Starting Java process: {JavaPath} mainClass={MainClass}",
@@ -121,8 +121,8 @@ public sealed class ProcessLauncher : IProcessLauncher
         // complete via EOF naturally.  Passing ct here would cause a cancelled-token
         // short-circuit in StreamReader._stream.ReadAsync when ct.IsCancellationRequested
         // is true, throwing OperationCanceledException outside any catch block below.
-        var stdoutTask = process.StandardOutput.ReadToEndAsync();
-        var stderrTask = process.StandardError.ReadToEndAsync();
+        var stdoutTask = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var stderrTask = process.StandardError.ReadToEndAsync(CancellationToken.None);
 
         bool wasCancelled = false;
         try
@@ -211,7 +211,9 @@ public sealed class ProcessLauncher : IProcessLauncher
         if (arg.Length == 0)
             return "\"\"";
 
-        if (!arg.Contains(' ') && !arg.Contains('"') && !arg.Contains('\t'))
+        if (!arg.Contains(' ', StringComparison.Ordinal)
+            && !arg.Contains('"', StringComparison.Ordinal)
+            && !arg.Contains('\t', StringComparison.Ordinal))
             return arg;
 
         // Escape backslashes before quotes and double-quote the argument.

@@ -40,7 +40,8 @@ ReLib/
 │   ├── ReLib/                        # Client entry point + config + service facades
 │   │   ├── ReLibClient.cs            # Public API: resolve → install → launch
 │   │   ├── ReLibClientFactory.cs     # Composition root (all defaults live here)
-│   │   ├── ReLibConfig.cs            # All configurable options
+│   │   ├── ReLibClientOptions.cs     # Structural options (fixed at client construction)
+│   │   ├── ReLibConfig.cs            # Structural config sections (Meta/Java/Memory/Window/Server/Auth)
 │   │   └── Services/                 # InstallService, AuthService (client-level facades)
 │   ├── ReLib.Engine.Abstractions/    # Engine contracts: Install/, Java/, Launch/,
 │   │   │                            #   Placeholders/, Process/, Traits/

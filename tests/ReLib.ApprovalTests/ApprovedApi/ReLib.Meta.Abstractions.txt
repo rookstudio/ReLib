@@ -1,0 +1,300 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib.Meta.Abstractions.Components
+{
+    public enum ComponentKind
+    {
+        Game = 0,
+        Loader = 1,
+        JavaRuntime = 2,
+        Assets = 3,
+        Patch = 4,
+    }
+    public sealed class LaunchFragment : System.IEquatable<ReLib.Meta.Abstractions.Components.LaunchFragment>
+    {
+        public LaunchFragment() { }
+        public System.Collections.Generic.IReadOnlyList<string> Agents { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Components.RuledArgument> GameArguments { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LibraryEntry> InstallerLibraries { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Components.RuledArgument> JvmArguments { get; init; }
+        public string? LaunchTarget { get; init; }
+        public string? LegacyArguments { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LibraryEntry> Libraries { get; init; }
+        public string? MainClass { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LibraryEntry> ModuleLibraries { get; init; }
+        public ReLib.Meta.Abstractions.Components.LaunchTier? Tier { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> Tweakers { get; init; }
+    }
+    public enum LaunchTier
+    {
+        Vanilla = 0,
+        LaunchWrapper = 1,
+        ModLauncher = 2,
+    }
+    public enum LoaderType
+    {
+        [System.ComponentModel.Description("Vanilla Minecraft (no mod loader)")]
+        Vanilla = 0,
+        [System.ComponentModel.Description("Minecraft Forge — the classic mod loader")]
+        Forge = 1,
+        [System.ComponentModel.Description("NeoForge — the modern Forge fork")]
+        NeoForge = 2,
+        [System.ComponentModel.Description("Fabric — lightweight mod loader")]
+        Fabric = 3,
+        [System.ComponentModel.Description("Quilt — Fabric-compatible mod loader")]
+        Quilt = 4,
+    }
+    public static class LoaderTypeExtensions
+    {
+        public static ReLib.Meta.Abstractions.Sourcing.MetaComponentRef? ToMetaComponentRef(this ReLib.Meta.Abstractions.Components.LoaderType loader, string version) { }
+        public static string? ToUid(this ReLib.Meta.Abstractions.Components.LoaderType loader) { }
+    }
+    public sealed class MetaComponent : System.IEquatable<ReLib.Meta.Abstractions.Components.MetaComponent>
+    {
+        public MetaComponent() { }
+        public ReLib.Meta.Abstractions.Profiles.AssetEntry? AssetIndex { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Sourcing.MetaComponentRef> AutoResolve { get; init; }
+        public ReLib.Meta.Abstractions.Versioning.SchemaVersion FormatVersion { get; init; }
+        public ReLib.Meta.Abstractions.Components.LaunchFragment? Fragment { get; init; }
+        public ReLib.Meta.Abstractions.Profiles.JavaRequirement? JavaRequirement { get; init; }
+        public required ReLib.Meta.Abstractions.Components.ComponentKind Kind { get; init; }
+        public string? MainJarSha1 { get; init; }
+        public long? MainJarSize { get; init; }
+        public string? MainJarUrl { get; init; }
+        public required string Name { get; init; }
+        public int Order { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Components.MetaRequirement> Recommends { get; init; }
+        public string? ReleaseTime { get; init; }
+        public string? ReleaseType { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Components.MetaRequirement> Requires { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> Traits { get; init; }
+        public required string Uid { get; init; }
+        public required string Version { get; init; }
+    }
+    public sealed class MetaRequirement : System.IEquatable<ReLib.Meta.Abstractions.Components.MetaRequirement>
+    {
+        public MetaRequirement() { }
+        public string? Compatible { get; init; }
+        public string? ExactVersion { get; init; }
+        public string? Recommends { get; init; }
+        public string? Suggests { get; init; }
+        public required string Uid { get; init; }
+    }
+    public sealed class RuledArgument : System.IEquatable<ReLib.Meta.Abstractions.Components.RuledArgument>
+    {
+        public RuledArgument() { }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LaunchRule> Rules { get; init; }
+        public required System.Collections.Generic.IReadOnlyList<string> Values { get; init; }
+        public static ReLib.Meta.Abstractions.Components.RuledArgument FromValues(System.Collections.Generic.IEnumerable<string> values) { }
+        public static ReLib.Meta.Abstractions.Components.RuledArgument FromValues(params string[] values) { }
+    }
+}
+namespace ReLib.Meta.Abstractions.Evaluation
+{
+    public sealed class EvaluationContext : System.IEquatable<ReLib.Meta.Abstractions.Evaluation.EvaluationContext>
+    {
+        public EvaluationContext() { }
+        public System.Collections.Generic.IReadOnlySet<string> Features { get; init; }
+        public string? OsArch { get; init; }
+        public required string OsName { get; init; }
+        public string? OsVersion { get; init; }
+    }
+    public static class RulesEvaluator
+    {
+        public static System.Collections.Generic.IEnumerable<string> EvaluateArguments(System.Collections.Generic.IEnumerable<ReLib.Meta.Abstractions.Components.RuledArgument> args, ReLib.Meta.Abstractions.Evaluation.EvaluationContext ctx) { }
+        public static System.Collections.Generic.IEnumerable<ReLib.Meta.Abstractions.Libraries.LibraryEntry> FilterLibraries(System.Collections.Generic.IEnumerable<ReLib.Meta.Abstractions.Libraries.LibraryEntry> libraries, ReLib.Meta.Abstractions.Evaluation.EvaluationContext ctx) { }
+        public static bool IsAllowed(System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LaunchRule> rules, ReLib.Meta.Abstractions.Evaluation.EvaluationContext ctx) { }
+    }
+}
+namespace ReLib.Meta.Abstractions.Libraries
+{
+    public sealed class ClassifierEntry : System.IEquatable<ReLib.Meta.Abstractions.Libraries.ClassifierEntry>
+    {
+        public ClassifierEntry() { }
+        public string? Path { get; init; }
+        public string? Sha1 { get; init; }
+        public long? Size { get; init; }
+        public required string Url { get; init; }
+    }
+    public sealed class LaunchRule : System.IEquatable<ReLib.Meta.Abstractions.Libraries.LaunchRule>
+    {
+        public LaunchRule() { }
+        public required string Action { get; init; }
+        public System.Collections.Generic.IReadOnlyDictionary<string, bool>? Features { get; init; }
+        public string? OsArch { get; init; }
+        public string? OsName { get; init; }
+        public string? OsVersion { get; init; }
+    }
+    public sealed class LibraryEntry : System.IEquatable<ReLib.Meta.Abstractions.Libraries.LibraryEntry>
+    {
+        public LibraryEntry() { }
+        public System.Collections.Generic.IReadOnlyDictionary<string, ReLib.Meta.Abstractions.Libraries.ClassifierEntry>? Classifiers { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> ExtractExcludes { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string>? FallbackBaseUrls { get; init; }
+        public string? MavenBaseUrl { get; init; }
+        public required string Name { get; init; }
+        public ReLib.Meta.Abstractions.Libraries.NativeLibrarySpec? Natives { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LaunchRule> Rules { get; init; }
+        public string? Sha1 { get; init; }
+        public string? Sha256 { get; init; }
+        public long? Size { get; init; }
+        public string? Url { get; init; }
+        public static ReLib.Meta.Abstractions.Libraries.LibraryEntry FromDirectUrl(string name, string url, string? sha1 = null, string? sha256 = null, long? size = default) { }
+        public static ReLib.Meta.Abstractions.Libraries.LibraryEntry FromMavenCoordinate(string name, string? mavenBaseUrl = null) { }
+    }
+    public static class MavenRepositories
+    {
+        public const string LibrariesMinecraftNet = "https://libraries.minecraft.net/";
+        public const string MavenForgeNet = "https://maven.minecraftforge.net/";
+    }
+    public static class MinecraftAssetStore
+    {
+        public const string BaseUrl = "https://resources.download.minecraft.net/";
+        public static string ObjectUrl(string hash) { }
+    }
+    public sealed class NativeLibrarySpec : System.IEquatable<ReLib.Meta.Abstractions.Libraries.NativeLibrarySpec>
+    {
+        public NativeLibrarySpec() { }
+        public required System.Collections.Generic.IReadOnlyDictionary<string, string> Natives { get; init; }
+        public string? ResolveClassifier() { }
+        public string? ResolveClassifier(string osName) { }
+    }
+}
+namespace ReLib.Meta.Abstractions
+{
+    public static class Platform
+    {
+        public static string ArchName { get; }
+        public static bool IsArmMac { get; }
+        public static string OsName { get; }
+        public static string OsVersion { get; }
+        public static string OsFamily(string osName) { }
+        public static bool OsNameMatches(string ruleOs, string actualOs) { }
+    }
+    public static class WellKnownUids
+    {
+        public const string Fabric = "net.fabricmc.fabric-loader";
+        public const string Forge = "net.minecraftforge";
+        public const string Minecraft = "net.minecraft";
+        public const string NeoForge = "net.neoforged";
+        public const string Quilt = "org.quiltmc.quilt-loader";
+    }
+}
+namespace ReLib.Meta.Abstractions.Profiles
+{
+    public sealed class AssetEntry : System.IEquatable<ReLib.Meta.Abstractions.Profiles.AssetEntry>
+    {
+        public AssetEntry() { }
+        public required string Id { get; init; }
+        public required string Sha1 { get; init; }
+        public required long Size { get; init; }
+        public required long TotalSize { get; init; }
+        public required string Url { get; init; }
+    }
+    public enum AssetLayout
+    {
+        Hashed = 0,
+        Virtual = 1,
+        MapToResources = 2,
+    }
+    public sealed class JavaRequirement : System.IEquatable<ReLib.Meta.Abstractions.Profiles.JavaRequirement>
+    {
+        public JavaRequirement() { }
+        public string? ComponentName { get; init; }
+        public System.Collections.Generic.IReadOnlyList<int> MajorVersions { get; init; }
+    }
+    public sealed class LaunchProfile : System.IEquatable<ReLib.Meta.Abstractions.Profiles.LaunchProfile>
+    {
+        public LaunchProfile() { }
+        public System.Collections.Generic.IReadOnlyList<string> Agents { get; init; }
+        public ReLib.Meta.Abstractions.Profiles.AssetEntry? AssetIndex { get; init; }
+        public string? ClientJarSha1 { get; init; }
+        public long? ClientJarSize { get; init; }
+        public string? ClientJarUrl { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> GameArguments { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LibraryEntry> InstallerLibraries { get; init; }
+        public ReLib.Meta.Abstractions.Profiles.JavaRequirement? JavaRequirement { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> JvmArguments { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LibraryEntry> Libraries { get; init; }
+        public required string MainClass { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LibraryEntry> ModuleLibraries { get; init; }
+        public ReLib.Meta.Abstractions.Components.LaunchTier Tier { get; init; }
+        public System.Collections.Generic.IReadOnlySet<string> Traits { get; init; }
+    }
+    public static class LegacyAssetIndex
+    {
+        public static bool IsLegacy(ReLib.Meta.Abstractions.Profiles.AssetEntry? index) { }
+        public static ReLib.Meta.Abstractions.Profiles.AssetLayout LayoutFor(ReLib.Meta.Abstractions.Profiles.AssetEntry? index) { }
+        public static ReLib.Meta.Abstractions.Profiles.AssetLayout LayoutForId(string? assetIndexId) { }
+    }
+    public sealed class PathsConfig : System.IEquatable<ReLib.Meta.Abstractions.Profiles.PathsConfig>
+    {
+        public PathsConfig() { }
+        public string? AssetsDirectory { get; init; }
+        public string? ClientJarPath { get; init; }
+        public string? GameDirectory { get; init; }
+        public string LibrariesDirectory { get; init; }
+        public string? MetadataCacheDirectory { get; init; }
+        public string? NativesDirectory { get; init; }
+        public string? RuntimeDirectory { get; init; }
+        public string GetAssetObjectPath() { }
+        public string GetAssetsIndexPath(string assetId) { }
+        public string GetNativesPath(string version) { }
+        public string GetRuntimePath() { }
+        public string GetVersionJarPath(string version) { }
+        public static ReLib.Meta.Abstractions.Profiles.PathsConfig GetPlatformDefaults() { }
+    }
+}
+namespace ReLib.Meta.Abstractions.Sourcing
+{
+    public sealed class ComponentNotFoundException : ReLib.Meta.Abstractions.Sourcing.MetaSourceException
+    {
+        public ComponentNotFoundException(string uid, string version, string? message = null) { }
+        public string Uid { get; }
+        public string Version { get; }
+    }
+    public interface IMetaSource
+    {
+        System.Threading.Tasks.Task<ReLib.Meta.Abstractions.Components.MetaComponent?> GetComponentAsync(string uid, string version, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Sourcing.MetaComponentRef>> GetIndexAsync(System.Threading.CancellationToken ct = default);
+    }
+    public sealed class MalformedResponseException : ReLib.Meta.Abstractions.Sourcing.MetaSourceException
+    {
+        public MalformedResponseException(string sourceName, string message, System.Exception? inner = null) { }
+        public string SourceName { get; }
+    }
+    public sealed class MetaComponentRef : System.IEquatable<ReLib.Meta.Abstractions.Sourcing.MetaComponentRef>
+    {
+        public MetaComponentRef() { }
+        public ReLib.Meta.Abstractions.Components.ComponentKind Kind { get; init; }
+        public string? McVersion { get; init; }
+        public string? McVersionRange { get; init; }
+        public string? Name { get; init; }
+        public bool Recommended { get; init; }
+        public string? ReleaseTime { get; init; }
+        public string? ReleaseType { get; init; }
+        public string? Sha256 { get; init; }
+        public required string Uid { get; init; }
+        public required string Version { get; init; }
+    }
+    public abstract class MetaSourceException : System.Exception
+    {
+        protected MetaSourceException(string message, System.Exception? inner = null) { }
+    }
+    public sealed class MetaSourceUnavailableException : ReLib.Meta.Abstractions.Sourcing.MetaSourceException
+    {
+        public MetaSourceUnavailableException(string uid, string message, System.Exception inner) { }
+        public string Uid { get; }
+    }
+}
+namespace ReLib.Meta.Abstractions.Versioning
+{
+    [System.Text.Json.Serialization.JsonConverter(typeof(ReLib.Meta.Abstractions.Versioning.SchemaVersionJsonConverter))]
+    public readonly struct SchemaVersion : System.IEquatable<ReLib.Meta.Abstractions.Versioning.SchemaVersion>
+    {
+        public SchemaVersion(int value) { }
+        public int Value { get; }
+        public static int op_Explicit(ReLib.Meta.Abstractions.Versioning.SchemaVersion sv) { }
+        public static ReLib.Meta.Abstractions.Versioning.SchemaVersion op_Implicit(int value) { }
+    }
+}

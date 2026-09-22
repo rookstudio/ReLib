@@ -21,3 +21,19 @@ public sealed class AuthTokenExpiredException : AuthenticationException
     /// <param name="message">Optional override message; a default is used when null.</param>
     public AuthTokenExpiredException(string? message = null) : base(message ?? "Token expired.") { }
 }
+
+/// <summary>No valid cached session is available for silent authentication.</summary>
+public sealed class AuthSessionUnavailableException : AuthenticationException
+{
+    /// <param name="message">Optional override message; a default is used when null.</param>
+    public AuthSessionUnavailableException(string? message = null)
+        : base(message ?? "No valid cached authentication session is available.") { }
+}
+
+/// <summary>The requested authentication session cannot be refreshed without user interaction.</summary>
+public sealed class AuthRefreshUnavailableException : AuthenticationException
+{
+    /// <param name="message">Optional override message; a default is used when null.</param>
+    public AuthRefreshUnavailableException(string? message = null)
+        : base(message ?? "No refresh token is available for this authentication session.") { }
+}

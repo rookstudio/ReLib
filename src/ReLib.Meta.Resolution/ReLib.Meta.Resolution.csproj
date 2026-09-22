@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageDescription>Dependency resolution and profile merging for ReLib launcher metadata.</PackageDescription>
+    <PackageTags>minecraft;metadata;relib;resolution</PackageTags>
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>ReLib.Meta.Resolution</AssemblyName>
     <RootNamespace>ReLib.Meta.Resolution</RootNamespace>

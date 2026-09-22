@@ -51,9 +51,13 @@ public sealed class ContentCache
             using (var response = await _http.GetAsync(artifact.DownloadUrl, ct).ConfigureAwait(false))
             {
                 response.EnsureSuccessStatusCode();
-                await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-                await using (var file = File.Create(tmpPath))
+                // The HTTP content stream is the one disposal here that can do real work
+                // (draining the rest of the response), so it stays asynchronous; the file
+                // stream is synchronous under the hood, and `using` says so honestly.
+                var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                await using (stream.ConfigureAwait(false))
                 {
+                    using var file = File.Create(tmpPath);
                     await stream.CopyToAsync(file, ct).ConfigureAwait(false);
                 }
             }
@@ -76,7 +80,7 @@ public sealed class ContentCache
     public static async Task<bool> MatchesAsync(string filePath, string expectedSha256, CancellationToken ct = default)
     {
         if (!File.Exists(filePath)) return false;
-        await using var stream = File.OpenRead(filePath);
+        using var stream = File.OpenRead(filePath);
         var hash = await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false);
         return Convert.ToHexStringLower(hash) == expectedSha256;
     }
@@ -104,6 +108,6 @@ public sealed class ContentCache
 
     private string CachePath(string sha256) => Path.Combine(RootDir, sha256[..2], sha256);
 
-    private static bool IsHexSha256(string value) =>
-        value.Length == 64 && value.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
+    private static bool IsHexSha256(string? value) =>
+        value is { Length: 64 } && value.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
 }

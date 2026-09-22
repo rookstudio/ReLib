@@ -12,6 +12,12 @@ public sealed record EvaluationContext
     /// <summary>OS architecture: <c>"x86"</c>, <c>"x64"</c>, <c>"arm64"</c>.</summary>
     public string? OsArch { get; init; }
 
+    /// <summary>OS version string, matched against a rule's
+    /// <see cref="Libraries.LaunchRule.OsVersion"/> regex (Mojang gates some Windows natives
+    /// with <c>^10\.</c>). Null means "unknown" — a rule carrying an OS-version constraint
+    /// then never matches. <see cref="Platform.OsVersion"/> supplies the current machine's value.</summary>
+    public string? OsVersion { get; init; }
+
     /// <summary>Enabled feature flags. Evaluated against rule feature requirements.
     /// Common features: <c>is_demo_user</c>, <c>has_custom_resolution</c>,
     /// <c>is_quick_play_multiplayer</c>, etc.</summary>

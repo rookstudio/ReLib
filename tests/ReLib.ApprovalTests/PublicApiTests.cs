@@ -1,38 +1,54 @@
+using System.Reflection;
 using PublicApiGenerator;
 
 namespace ReLib.ApprovalTests;
 
-/// <summary>Locks the public API of the ReLib facade assembly against accidental drift.
-/// Any change to the public surface fails this test and requires a deliberate update
-/// to the approved file (modeled on Serilog's ApiApprovalTests).</summary>
+/// <summary>Locks the public API of every ReLib assembly against accidental drift.
+/// Any change to a public surface fails the corresponding test and requires a deliberate
+/// update to its approved file (modeled on Serilog's ApiApprovalTests).
+/// The ReLib facade keeps its historical file name; every other assembly is enforced
+/// under its own <c>{AssemblyName}.txt</c>. Empty files (implementation assemblies)
+/// are the point: "no public API" is itself the approved contract.</summary>
 public class PublicApiTests
 {
-    private const string ApprovedFileName = "ReLib.Facade.txt";
     private const string RegenerateEnvVar = "UPDATE_API_APPROVALS";
 
-    /// <summary>The consumer-facing contract: ReLibClient, ReLibConfig, ReLibClientFactory.</summary>
-    [Fact]
-    public void ReLibFacadeApiIsStable()
+    public static TheoryData<string, string> Assemblies => new()
     {
-        var api = typeof(ReLib.ReLibClient).Assembly.GeneratePublicApi();
+        { "ReLib.Facade.txt", "ReLib" },
+        { "ReLib.Engine.Abstractions.txt", "ReLib.Engine.Abstractions" },
+        { "ReLib.Engine.txt", "ReLib.Engine" },
+        { "ReLib.Meta.Abstractions.txt", "ReLib.Meta.Abstractions" },
+        { "ReLib.Meta.Resolution.txt", "ReLib.Meta.Resolution" },
+        { "ReLib.Auth.Abstractions.txt", "ReLib.Auth.Abstractions" },
+        { "ReLib.Auth.Offline.txt", "ReLib.Auth.Offline" },
+        { "ReLib.Content.txt", "ReLib.Content" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Assemblies))]
+    public void AssemblyPublicApiIsStable(string approvedFileName, string assemblyName)
+    {
+        var assembly = Assembly.Load(new AssemblyName(assemblyName));
+        var api = assembly.GeneratePublicApi();
 
         if (Environment.GetEnvironmentVariable(RegenerateEnvVar) == "1")
         {
             var projectDir = FindProjectDir();
             Directory.CreateDirectory(Path.Combine(projectDir, "ApprovedApi"));
-            File.WriteAllText(Path.Combine(projectDir, "ApprovedApi", ApprovedFileName), api);
+            File.WriteAllText(Path.Combine(projectDir, "ApprovedApi", approvedFileName), api);
             return;
         }
 
-        var approvedPath = Path.Combine(AppContext.BaseDirectory, "ApprovedApi", ApprovedFileName);
+        var approvedPath = Path.Combine(AppContext.BaseDirectory, "ApprovedApi", approvedFileName);
         if (!File.Exists(approvedPath))
         {
-            var receivedPath = Path.Combine(AppContext.BaseDirectory, "ApprovedApi", "ReLib.Facade.received.txt");
+            var receivedPath = Path.Combine(AppContext.BaseDirectory, "ApprovedApi", $"{Path.GetFileNameWithoutExtension(approvedFileName)}.received.txt");
             Directory.CreateDirectory(Path.GetDirectoryName(receivedPath)!);
             File.WriteAllText(receivedPath, api);
             Assert.Fail(
-                $"No approved API file '{ApprovedFileName}'. Generated '{Path.GetFullPath(receivedPath)}'. " +
-                $"Review it, commit it as ApprovedApi/{ApprovedFileName}, or rerun with {RegenerateEnvVar}=1.");
+                $"No approved API file '{approvedFileName}'. Generated '{Path.GetFullPath(receivedPath)}'. " +
+                $"Review it, commit it as ApprovedApi/{approvedFileName}, or rerun with {RegenerateEnvVar}=1.");
         }
 
         var approved = File.ReadAllText(approvedPath);

@@ -1,4 +1,5 @@
 using ReLib.Engine.Abstractions.Placeholders;
+using System.Reflection;
 using System.Text.RegularExpressions;
 
 namespace ReLib.Engine.Placeholders;
@@ -10,7 +11,7 @@ namespace ReLib.Engine.Placeholders;
 ///   → canonical name → <see cref="PlaceholderContext"/> property
 ///   → alias → canonical name → <see cref="PlaceholderContext"/> property
 ///   → left as-is (unresolved)</summary>
-public sealed class PlaceholderResolver
+internal sealed class PlaceholderResolver
 {
     private static readonly Regex PlaceholderPattern = new(
         @"\$\{(?<name>[a-zA-Z_]+)\}",
@@ -25,6 +26,7 @@ public sealed class PlaceholderResolver
         ["auth_session"] = static ctx => ctx.Player.AccessToken != null ? $"token:{ctx.Player.AccessToken}:{ctx.Player.Uuid}" : null,
         ["user_type"] = static ctx => ctx.Player.UserType,
         ["user_properties"] = static ctx => ctx.Player.UserProperties,
+        ["clientid"] = static ctx => ctx.Player.ClientId,
         ["version_name"] = static ctx => ctx.Version.Name,
         ["version_type"] = static ctx => ctx.Version.Type,
         ["game_directory"] = static ctx => ctx.GamePaths.GameDirectory,
@@ -42,9 +44,26 @@ public sealed class PlaceholderResolver
         ["profile_id"] = static ctx => ctx.Version.ProfileId,
     };
 
+    /// <summary>Fallback launcher name reported when the host never fills in
+    /// <see cref="PlaceholderContext.Launcher"/>. Minecraft forwards
+    /// <c>-Dminecraft.launcher.brand</c> to the session service, so it has to be a real word.</summary>
+    private const string DefaultLauncherName = "ReLib";
+
+    /// <summary>This library's own version, used as the <c>${launcher_version}</c> fallback.
+    /// Build metadata after <c>+</c> is trimmed: the value ends up in a system property, and a
+    /// commit hash there is noise.</summary>
+    private static readonly string DefaultLauncherVersion = ReadLibraryVersion();
+
     /// <summary>Sensible defaults for placeholders that MUST always resolve.
     /// When the <see cref="PlaceholderContext"/> returns null for one of these,
     /// the default is used instead of leaking the literal <c>${name}</c> string.
+    ///
+    /// <para><c>launcher_name</c>/<c>launcher_version</c> are here because every 1.13+ version
+    /// manifest declares <c>-Dminecraft.launcher.brand=${launcher_name}</c> and
+    /// <c>-Dminecraft.launcher.version=${launcher_version}</c> unconditionally. A host that does
+    /// not populate <see cref="PlaceholderContext.Launcher"/> would otherwise hand the JVM the
+    /// literal text <c>${launcher_name}</c>. Hosts should still set their own identity — these
+    /// are a floor, not a recommendation.</para>
     ///
     /// Placeholders <em>not</em> listed here (e.g. <c>classpath</c>, <c>module_path</c>)
     /// are intentionally late-bound — they stay unresolved until a tier strategy replaces
@@ -52,8 +71,14 @@ public sealed class PlaceholderResolver
     private static readonly Dictionary<string, string> DefaultValues = new(StringComparer.Ordinal)
     {
         ["user_properties"] = "{}",
+        // Every 1.13+ manifest declares --clientId ${clientid} unconditionally. An offline (or any
+        // provider that supplies no client id) must still not hand the JVM the literal ${clientid};
+        // the empty string is what the vanilla launcher itself passes for an absent telemetry id.
+        ["clientid"] = "",
         ["version_type"] = "release",
         ["classpath_separator"] = Path.PathSeparator.ToString(),
+        ["launcher_name"] = DefaultLauncherName,
+        ["launcher_version"] = DefaultLauncherVersion,
     };
 
     /// <summary>Default alias → canonical-name map. Metadata sources that use different
@@ -63,6 +88,10 @@ public sealed class PlaceholderResolver
     {
         ["auth_player_uuid"] = "auth_uuid",
         ["auth_xuid"] = "auth_uuid",
+        // Every Minecraft up to 1.7.2 spells --assetsDir's value ${game_assets}; ${assets_root}
+        // only appears from 1.7.10 on. Without this alias the legacy tier launches with a literal
+        // "${game_assets}" as its assets directory and finds no sounds, music or language files.
+        ["game_assets"] = "assets_root",
     };
 
     private readonly IReadOnlyDictionary<string, string>? _extraPlaceholders;
@@ -128,6 +157,20 @@ public sealed class PlaceholderResolver
             throw new ArgumentNullException(nameof(legacyArgs));
 
         return Resolve(legacyArgs, context);
+    }
+
+    private static string ReadLibraryVersion()
+    {
+        var informational = typeof(PlaceholderResolver).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+
+        if (!string.IsNullOrEmpty(informational))
+        {
+            var plus = informational.IndexOf('+', StringComparison.Ordinal);
+            return plus >= 0 ? informational[..plus] : informational;
+        }
+
+        return typeof(PlaceholderResolver).Assembly.GetName().Version?.ToString() ?? "0.0.0";
     }
 
     private Func<PlaceholderContext, string?>? ResolveAlias(string name)

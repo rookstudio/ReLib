@@ -9,6 +9,13 @@ using ReLib.Meta.Abstractions.Profiles;
 /// and install the runtime to <c>paths.GetRuntimePath()</c>.</summary>
 public interface IJavaRuntimeSource
 {
+    /// <summary>Describe a runtime without downloading an artifact or writing to disk.
+    /// Returns null when this source cannot satisfy the requirement.</summary>
+    Task<JavaRuntimePlan?> DescribeAsync(
+        JavaRequirement requirement,
+        CancellationToken ct = default)
+        => Task.FromResult<JavaRuntimePlan?>(null);
+
     /// <summary>Attempt to download and install a Java runtime matching the requirement.
     /// Returns the absolute path to the <c>java</c> binary, or <c>null</c> if this source
     /// cannot satisfy the requirement.</summary>

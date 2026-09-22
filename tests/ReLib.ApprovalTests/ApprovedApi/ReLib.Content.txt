@@ -1,0 +1,65 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib.Content
+{
+    public sealed class Artifact : ReLib.Content.ContentEntry, System.IEquatable<ReLib.Content.Artifact>
+    {
+        public Artifact(string Path, string Sha256, long Size, System.Uri? DownloadUrl) { }
+    }
+    public sealed class ContentCache
+    {
+        public ContentCache(string rootDir, System.Net.Http.HttpClient? http = null) { }
+        public string RootDir { get; }
+        public System.Threading.Tasks.Task<string> GetAsync(ReLib.Content.Artifact artifact, System.Threading.CancellationToken ct = default) { }
+        public System.Collections.Generic.IEnumerable<string> ListShas() { }
+        public bool Remove(string sha256) { }
+        public static System.Threading.Tasks.Task<bool> MatchesAsync(string filePath, string expectedSha256, System.Threading.CancellationToken ct = default) { }
+    }
+    public enum ContentConflictMode
+    {
+        SkipIfExists = 0,
+        Overwrite = 1,
+    }
+    public abstract class ContentEntry : System.IEquatable<ReLib.Content.ContentEntry>
+    {
+        protected ContentEntry(string Path, string Sha256, long Size, System.Uri? DownloadUrl) { }
+        public System.Uri? DownloadUrl { get; init; }
+        public string Path { get; init; }
+        public string Sha256 { get; init; }
+        public long Size { get; init; }
+    }
+    public sealed class ContentFile : ReLib.Content.ContentEntry, System.IEquatable<ReLib.Content.ContentFile>
+    {
+        public ContentFile(string Path, string Sha256, long Size, System.Uri? DownloadUrl, ReLib.Content.ContentConflictMode ConflictMode = 1) { }
+        public ReLib.Content.ContentConflictMode ConflictMode { get; init; }
+    }
+    public sealed class ContentInstallProgress : System.IEquatable<ReLib.Content.ContentInstallProgress>
+    {
+        public ContentInstallProgress(string? CurrentFileName, int CompletedFiles, int TotalFiles, long BytesDownloaded) { }
+        public long BytesDownloaded { get; init; }
+        public int CompletedFiles { get; init; }
+        public string? CurrentFileName { get; init; }
+        public int TotalFiles { get; init; }
+    }
+    public sealed class ContentInstaller : ReLib.Content.IContentInstaller
+    {
+        public ContentInstaller(ReLib.Content.ContentCache cache, System.Net.Http.HttpClient? http = null) { }
+        public System.Threading.Tasks.Task InstallAsync(ReLib.Content.ContentPack pack, string gameDirectory, System.IProgress<ReLib.Content.ContentInstallProgress>? progress = null, System.Threading.CancellationToken ct = default) { }
+    }
+    public sealed class ContentPack : System.IEquatable<ReLib.Content.ContentPack>
+    {
+        public ContentPack(string BaseVersion, System.Collections.Generic.IReadOnlyList<ReLib.Content.Artifact> Artifacts, System.Collections.Generic.IReadOnlyList<ReLib.Content.ContentFile> Files) { }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Content.Artifact> Artifacts { get; init; }
+        public string BaseVersion { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Content.ContentFile> Files { get; init; }
+    }
+    public static class ContentPackJson
+    {
+        public static ReLib.Content.ContentPack Deserialize(string json) { }
+        public static string Serialize(ReLib.Content.ContentPack pack) { }
+    }
+    public interface IContentInstaller
+    {
+        System.Threading.Tasks.Task InstallAsync(ReLib.Content.ContentPack pack, string gameDirectory, System.IProgress<ReLib.Content.ContentInstallProgress>? progress = null, System.Threading.CancellationToken ct = default);
+    }
+}

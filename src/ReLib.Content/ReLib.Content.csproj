@@ -1,9 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageDescription>Embedded content and resource helpers for the ReLib launcher stack.</PackageDescription>
+    <PackageTags>minecraft;launcher;content;relib</PackageTags>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>ReLib.Content</RootNamespace>
-    <!-- Explicit version: the main ReLib repo is versioned by MinVer from git tags; this
-         module releases independently of the repo-wide tag. -->
-    <Version>0.1.1</Version>
   </PropertyGroup>
 </Project>

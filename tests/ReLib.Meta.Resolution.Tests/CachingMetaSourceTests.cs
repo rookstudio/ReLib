@@ -186,13 +186,36 @@ public sealed class CachingMetaSourceTests : IDisposable
         var cache = new CachingMetaSource(source, CacheDir);
 
         await cache.GetComponentAsync("net.minecraft", "1.20.4");
-        var file = Path.Combine(CacheDir, "net.minecraft", "1.20.4.json");
+        // The cache lives under a per-generation segment, so find the file the write actually made
+        // rather than assume its path.
+        var file = Directory.EnumerateFiles(CacheDir, "1.20.4.json", SearchOption.AllDirectories)
+            .Single();
         await File.WriteAllTextAsync(file, "{ this is not json");
 
         var recovered = await cache.GetComponentAsync("net.minecraft", "1.20.4");
 
         recovered.Should().NotBeNull();
         source.ComponentCalls.Should().Be(2, "an unparseable entry is a cache miss, not an error");
+    }
+
+    [Fact]
+    public async Task Component_FromAnOlderCacheLayout_IsNotServedStale()
+    {
+        // A cache entry a previous build wrote at the unversioned path — before a resolution change
+        // (such as reading a library's .sha1 sidecar) altered what the same uid+version resolves to
+        // — must not shadow a fresh resolve. Otherwise the fix would take a component lifetime (30
+        // days) to reach anyone with a warm cache.
+        var source = new CountingSource();
+        source.Add(Simple());
+        var legacy = Path.Combine(CacheDir, "net.minecraft", "1.20.4.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
+        await File.WriteAllTextAsync(legacy, "{}");
+        var cache = new CachingMetaSource(source, CacheDir);
+
+        var got = await cache.GetComponentAsync("net.minecraft", "1.20.4");
+
+        got.Should().NotBeNull();
+        source.ComponentCalls.Should().Be(1, "an entry from an older cache layout is ignored");
     }
 
     // ===== Confinement =====

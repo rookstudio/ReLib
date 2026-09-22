@@ -35,6 +35,15 @@ internal sealed class CachingMetaSource : IMetaSource
     /// <summary>Default index lifetime. New versions appear in the index, so revalidate hourly.</summary>
     internal static readonly TimeSpan DefaultIndexLifetime = TimeSpan.FromHours(1);
 
+    /// <summary>Generation of the cached representation. The cache keys entries only by uid and
+    /// version, so an entry a newer build would resolve differently — a changed <see
+    /// cref="MetaComponent"/> shape, or a resolution step that now fills a field the old build left
+    /// null, such as reading a library's <c>.sha1</c> sidecar — stays "fresh" for its whole lifetime
+    /// and shadows the corrected metadata. Entries live under a per-generation segment so a bump
+    /// leaves the old generation orphaned and unread rather than served stale. Bump it whenever the
+    /// cached component content can change for the same uid+version.</summary>
+    private const int CacheSchema = 2;
+
     private const string IndexFileName = "index.json";
 
     private readonly IMetaSource _inner;
@@ -65,7 +74,7 @@ internal sealed class CachingMetaSource : IMetaSource
     /// to a stale copy when the source cannot be reached.</summary>
     public async Task<IReadOnlyList<MetaComponentRef>> GetIndexAsync(CancellationToken ct = default)
     {
-        var cacheFile = Path.Combine(_cacheDir, IndexFileName);
+        var cacheFile = Path.Combine(SchemaDir, IndexFileName);
         var cached = await ReadCacheAsync<List<MetaComponentRef>>(cacheFile, ct).ConfigureAwait(false);
 
         if (cached != null && IsFresh(cacheFile, _indexLifetime))
@@ -164,9 +173,13 @@ internal sealed class CachingMetaSource : IMetaSource
             return false;
         }
 
-        path = Path.Combine(_cacheDir, uid, version + ".json");
+        path = Path.Combine(SchemaDir, uid, version + ".json");
         return true;
     }
+
+    /// <summary>Root of the current cache generation. Confined to <see cref="_cacheDir"/>: the
+    /// segment is a compile-time constant, never remote data.</summary>
+    private string SchemaDir => Path.Combine(_cacheDir, "s" + CacheSchema);
 
     private static async Task<T?> ReadCacheAsync<T>(string path, CancellationToken ct)
         where T : class

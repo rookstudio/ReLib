@@ -137,6 +137,44 @@ public class ResolutionTests
     }
 
     [Fact]
+    public void Merge_ModernVanillaPlusLoaderLegacy_EmitsEachVanillaFlagOnce()
+    {
+        // A modern net.minecraft component lists the vanilla arguments as structured
+        // arguments.game tokens; NeoForge (and modern Forge via ForgeWrapper) additionally carries
+        // a flat minecraftArguments copy of the same flags plus its --fml.* extras. Emitting both
+        // gives the bootstrap two --gameDir values and joptsimple aborts the launch. The merge must
+        // keep each vanilla flag exactly once and still pass the loader's own tokens through.
+        var merger = new ProfileMerger();
+        var components = new List<MetaComponent>
+        {
+            new MetaComponentBuilder()
+                .WithUid("net.minecraft").WithVersion("1.21.1").WithKind(ComponentKind.Game).WithOrder(-2)
+                .WithMainClass("net.minecraft.client.main.Main")
+                .WithGameArguments("--username").WithGameArguments("${auth_player_name}")
+                .WithGameArguments("--gameDir").WithGameArguments("${game_directory}")
+                .WithGameArguments("--assetIndex").WithGameArguments("${assets_index_name}")
+                .Build(),
+            new MetaComponentBuilder()
+                .WithUid("net.neoforged").WithVersion("21.1.251").WithKind(ComponentKind.Loader).WithOrder(5)
+                .WithMainClass("io.github.zekerzhayard.forgewrapper.installer.Main")
+                .WithLegacyArguments(
+                    "--username ${auth_player_name} --gameDir ${game_directory} "
+                    + "--assetIndex ${assets_index_name} --fml.neoForgeVersion 21.1.251 "
+                    + "--launchTarget forgeclient")
+                .Build(),
+        };
+
+        var profile = merger.Merge(components);
+
+        profile.GameArguments.Count(a => a == "--gameDir").Should().Be(1);
+        profile.GameArguments.Count(a => a == "--username").Should().Be(1);
+        profile.GameArguments.Count(a => a == "--assetIndex").Should().Be(1);
+        // The loader's own tokens are not vanilla flags, so they always pass through.
+        profile.GameArguments.Should().Contain("--fml.neoForgeVersion");
+        profile.GameArguments.Should().Contain("--launchTarget");
+    }
+
+    [Fact]
     public void Merge_LibraryDeduplication_RemovesDups()
     {
         var merger = new ProfileMerger();

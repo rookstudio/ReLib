@@ -51,6 +51,19 @@ internal static class ArgumentMerger
         var legacyFlat = new List<string>();
         int? legacySlot = null;
 
+        // Known vanilla flags any component already supplies as structured arguments.game tokens.
+        // A modern net.minecraft component lists the whole vanilla set this way; a loader that also
+        // carries a flat minecraftArguments copy of those same flags (NeoForge and modern Forge do,
+        // through ForgeWrapper) must not re-emit them, or the bootstrap's parser sees e.g. --gameDir
+        // twice and aborts before the game starts. Loader-specific tokens (--fml.*, --launchTarget)
+        // and positionals are never in this set, so they always survive the flat-args dedup below.
+        var structuredVanillaFlags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var component in sortedComponents)
+            foreach (var arg in component.Fragment?.GameArguments ?? [])
+                foreach (var value in arg.Values)
+                    if (KnownVanillaFlags.Contains(value))
+                        structuredVanillaFlags.Add(value);
+
         foreach (var component in sortedComponents)
         {
             var fragment = component.Fragment;
@@ -61,7 +74,7 @@ internal static class ArgumentMerger
             {
                 legacySlot ??= gameArgs.Count;
                 var parts = fragment.LegacyArguments.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                AddLegacyArgs(legacyFlat, parts, knownPositions);
+                AddLegacyArgs(legacyFlat, parts, knownPositions, structuredVanillaFlags);
             }
 
             // Structured game arguments (with rules preserved)
@@ -112,12 +125,22 @@ internal static class ArgumentMerger
     private static void AddLegacyArgs(
         List<string> flat,
         string[] parts,
-        Dictionary<string, int> knownPositions)
+        Dictionary<string, int> knownPositions,
+        HashSet<string> structuredVanillaFlags)
     {
         for (int i = 0; i < parts.Length; i++)
         {
             var flag = parts[i];
             var isKnownVanilla = KnownVanillaFlags.Contains(flag);
+
+            // A known vanilla flag already supplied as a structured token belongs to the modern
+            // arguments.game set (the richer one — it carries clientId, xuid, quickPlay). Drop this
+            // flat copy and its value so the option is emitted exactly once.
+            if (isKnownVanilla && structuredVanillaFlags.Contains(flag) && i + 1 < parts.Length)
+            {
+                i++; // skip the duplicated flag's value too
+                continue;
+            }
 
             if (isKnownVanilla && i + 1 < parts.Length)
             {

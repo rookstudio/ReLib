@@ -42,7 +42,7 @@ internal sealed class CachingMetaSource : IMetaSource
     /// and shadows the corrected metadata. Entries live under a per-generation segment so a bump
     /// leaves the old generation orphaned and unread rather than served stale. Bump it whenever the
     /// cached component content can change for the same uid+version.</summary>
-    private const int CacheSchema = 2;
+    private const int CacheSchema = 3;
 
     private const string IndexFileName = "index.json";
 

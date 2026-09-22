@@ -180,6 +180,7 @@ namespace ReLib.Meta.Abstractions
     {
         public const string Fabric = "net.fabricmc.fabric-loader";
         public const string Forge = "net.minecraftforge";
+        public const string LiteLoader = "com.mumfrey.liteloader";
         public const string Minecraft = "net.minecraft";
         public const string NeoForge = "net.neoforged";
         public const string Quilt = "org.quiltmc.quilt-loader";

@@ -21,4 +21,8 @@ public static class WellKnownUids
 
     /// <summary>Quilt loader component (fork of Fabric's loader).</summary>
     public const string Quilt = "org.quiltmc.quilt-loader";
+
+    /// <summary>LiteLoader component. A LaunchWrapper-tier loader (--tweakClass), served by its own
+    /// meta source for the versions it targets.</summary>
+    public const string LiteLoader = "com.mumfrey.liteloader";
 }

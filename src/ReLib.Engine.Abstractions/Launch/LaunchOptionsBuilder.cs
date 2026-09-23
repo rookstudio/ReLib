@@ -16,6 +16,7 @@ public sealed class LaunchOptionsBuilder
     private ushort? _serverPort;
     private string? _preLaunchCommand;
     private string? _postExitCommand;
+    private IReadOnlyDictionary<string, string>? _environment;
 
     /// <summary>JVM heap (-Xmx/-Xms). Values like "2G" or "512M"; null = omit.</summary>
     public LaunchOptionsBuilder Memory(string? maximum, string? initial = null)
@@ -57,6 +58,14 @@ public sealed class LaunchOptionsBuilder
         return this;
     }
 
+    /// <summary>Extra environment variables for the child process, keyed by variable name; null (the
+    /// default) adds none. Merged onto the launcher's own environment when the process starts.</summary>
+    public LaunchOptionsBuilder Environment(IReadOnlyDictionary<string, string>? environment)
+    {
+        _environment = environment;
+        return this;
+    }
+
     /// <summary>Build the immutable options record.</summary>
     public LaunchOptions Build() => new()
     {
@@ -69,5 +78,6 @@ public sealed class LaunchOptionsBuilder
         ServerPort = _serverPort,
         PreLaunchCommand = _preLaunchCommand,
         PostExitCommand = _postExitCommand,
+        Environment = _environment,
     };
 }

@@ -316,6 +316,30 @@ public class LaunchExecutorTests
     }
 
     [Fact]
+    public async Task Environment_FromPerCallOptions_ReachesProcessConfig()
+    {
+        var launcher = new RecordingLauncher();
+        var executor = CreateExecutor(launcher: launcher);
+        var env = new Dictionary<string, string> { ["MESA_GL_VERSION_OVERRIDE"] = "4.6", ["DRI_PRIME"] = "1" };
+
+        await executor.LaunchAsync(CreateProfile(), CreateContext(), new PathsConfig(),
+            new LaunchOptions { Environment = env });
+
+        launcher.LastConfig!.EnvironmentVariables.Should().BeEquivalentTo(env);
+    }
+
+    [Fact]
+    public async Task NoOptions_LeavesEnvironmentNull()
+    {
+        var launcher = new RecordingLauncher();
+        var executor = CreateExecutor(launcher: launcher);
+
+        await executor.LaunchAsync(CreateProfile(), CreateContext(), new PathsConfig());
+
+        launcher.LastConfig!.EnvironmentVariables.Should().BeNull();
+    }
+
+    [Fact]
     public async Task NoOptions_SkipsPreLaunchHook()
     {
         var shellRunner = Substitute.For<IShellCommandRunner>();

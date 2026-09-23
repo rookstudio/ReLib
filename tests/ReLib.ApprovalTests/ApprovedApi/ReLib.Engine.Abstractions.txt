@@ -245,6 +245,7 @@ namespace ReLib.Engine.Abstractions.Launch
     public sealed class LaunchOptions : System.IEquatable<ReLib.Engine.Abstractions.Launch.LaunchOptions>
     {
         public LaunchOptions() { }
+        public System.Collections.Generic.IReadOnlyDictionary<string, string>? Environment { get; init; }
         public bool? Fullscreen { get; init; }
         public string? InitialMemory { get; init; }
         public string? MaxMemory { get; init; }
@@ -261,6 +262,7 @@ namespace ReLib.Engine.Abstractions.Launch
     {
         public LaunchOptionsBuilder() { }
         public ReLib.Engine.Abstractions.Launch.LaunchOptions Build() { }
+        public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder Environment(System.Collections.Generic.IReadOnlyDictionary<string, string>? environment) { }
         public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder Memory(string? maximum, string? initial = null) { }
         public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder PostExitCommand(string? command) { }
         public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder PreLaunchCommand(string? command) { }

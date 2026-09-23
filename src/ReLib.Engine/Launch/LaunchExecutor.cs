@@ -85,7 +85,7 @@ internal sealed class LaunchExecutor : ILaunchExecutor
         }
 
         var javaPath = await ResolveJavaPathAsync(profile, context, paths, ct).ConfigureAwait(false);
-        var config = AssembleConfig(profile, context, javaPath);
+        var config = AssembleConfig(profile, context, javaPath, options);
 
         var result = await _processLauncher.RunAsync(config, waitForExit, ct).ConfigureAwait(false);
 
@@ -109,7 +109,7 @@ internal sealed class LaunchExecutor : ILaunchExecutor
     {
         var javaPath = await ResolveJavaPathAsync(profile, context, new PathsConfig(), ct)
             .ConfigureAwait(false);
-        var config = AssembleConfig(profile, context, javaPath);
+        var config = AssembleConfig(profile, context, javaPath, options: null);
         return _processLauncher.BuildCommandLine(config);
     }
 
@@ -137,7 +137,7 @@ internal sealed class LaunchExecutor : ILaunchExecutor
     }
 
     private ProcessLaunchConfig AssembleConfig(
-        LaunchProfile profile, PlaceholderContext context, string javaPath)
+        LaunchProfile profile, PlaceholderContext context, string javaPath, LaunchOptions? options)
     {
         // Resolve placeholders (classpath/module_path are late-bound — left for the pass below)
         var resolvedJvmArgs = _placeholderResolver.ResolveAll(profile.JvmArguments, context).ToList();
@@ -172,6 +172,7 @@ internal sealed class LaunchExecutor : ILaunchExecutor
             GameArguments = game,
             WorkingDirectory = context.GamePaths.GameDirectory,
             CensorFilter = context.Runtime.CensorFilter,
+            EnvironmentVariables = options?.Environment,
         };
     }
 

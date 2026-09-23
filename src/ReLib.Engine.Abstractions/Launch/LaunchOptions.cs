@@ -37,6 +37,14 @@ public sealed record LaunchOptions
     /// <summary>Command to run after game exits.</summary>
     public string? PostExitCommand { get; init; }
 
+    /// <summary>Extra environment variables for the child process, keyed by variable name; null (the
+    /// default) adds none. These are merged onto the launcher's own environment when the process
+    /// starts, so a caller can hand the game the variables its settings declare without the contract
+    /// layer knowing where they came from. Unlike the memory and window knobs these are not turned
+    /// into arguments — they reach <see cref="Process.ProcessLaunchConfig.EnvironmentVariables"/>
+    /// directly.</summary>
+    public IReadOnlyDictionary<string, string>? Environment { get; init; }
+
     /// <summary>The extra JVM arguments these knobs contribute — the heap bounds
     /// (<c>-Xmx</c>/<c>-Xms</c>), in profile order, or an empty list when neither is set.
     ///

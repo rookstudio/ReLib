@@ -2,7 +2,7 @@
 
 [![NuGet](https://img.shields.io/nuget/v/ReLib.Mods.Providers.CurseForge.svg)](https://www.nuget.org/packages/ReLib.Mods.Providers.CurseForge)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/ReLib.Mods.Providers.CurseForge.svg)](https://www.nuget.org/packages/ReLib.Mods.Providers.CurseForge)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/rookstudio/ReLib/blob/main/LICENSE)
 
 CurseForge API provider for ReLib.Mods — search, metadata, and download of mods.
 
@@ -31,11 +31,11 @@ disabled third-party distribution. The string-key constructor owns its internall
 
 ## Contributing
 
-See [CONTRIBUTING](../../../CONTRIBUTING.md).
+See [CONTRIBUTING](https://github.com/rookstudio/ReLib/blob/main/CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE) © Hoxiee
+[MIT](https://github.com/rookstudio/ReLib/blob/main/LICENSE) © Hoxiee
 
 ## Legal
 

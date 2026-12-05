@@ -2,7 +2,7 @@
 
 [![NuGet](https://img.shields.io/nuget/v/ReLib.Auth.ElyBy.svg)](https://www.nuget.org/packages/ReLib.Auth.ElyBy)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/ReLib.Auth.ElyBy.svg)](https://www.nuget.org/packages/ReLib.Auth.ElyBy)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/rookstudio/ReLib/blob/main/LICENSE)
 
 Ely.by account authentication for Minecraft Java Edition.
 
@@ -36,11 +36,11 @@ passwords, access tokens, refresh tokens, or other credentials.
 
 ## Contributing
 
-See [CONTRIBUTING](../../../CONTRIBUTING.md).
+See [CONTRIBUTING](https://github.com/rookstudio/ReLib/blob/main/CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE) © Hoxiee
+[MIT](https://github.com/rookstudio/ReLib/blob/main/LICENSE) © Hoxiee
 
 ## Legal
 

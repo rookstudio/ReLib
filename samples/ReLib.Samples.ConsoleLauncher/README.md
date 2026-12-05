@@ -1,6 +1,6 @@
 # ReLib.Samples.ConsoleLauncher
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/rookstudio/ReLib/blob/main/LICENSE)
 
 A minimal, realistic Minecraft launcher built on ReLib — the reference consumer. It demonstrates the full pipeline (resolve → install → launch), version listing, launch-tier dispatch, Java runtime management, and pre/post-launch hooks.
 
@@ -44,11 +44,11 @@ token; treat terminal logs as potentially sensitive even though the sample uses 
 
 ## Contributing
 
-See [CONTRIBUTING](../../CONTRIBUTING.md).
+See [CONTRIBUTING](https://github.com/rookstudio/ReLib/blob/main/CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE) © Hoxiee
+[MIT](https://github.com/rookstudio/ReLib/blob/main/LICENSE) © Hoxiee
 
 ## Legal
 

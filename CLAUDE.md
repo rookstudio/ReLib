@@ -95,11 +95,11 @@ ReLib/
 ├── global.json                      # .NET SDK version
 └── ReLib.slnx                       # Solution file (new .slnx format)
 
-# Related repos (separate git repositories)
-- auth providers: ReLib.Auth.Microsoft, ReLib.Auth.ElyBy
-- metadata sources: ReLib.Meta.Sources (MetaLauncher + Upstream)
-- mods: ReLib.Mods, ReLib.Mods.Import, ReLib.Mods.Providers.Modrinth, ReLib.Mods.Providers.CurseForge
-- reference consumer: ReLib.Samples (ReLib.Samples.ConsoleLauncher)
+# Additional packages in this repository
+- auth providers: src/ReLib.Auth.Microsoft, src/ReLib.Auth.ElyBy
+- metadata sources: src/ReLib.Meta.Sources.MetaLauncher, src/ReLib.Meta.Sources.Upstream
+- mods: src/ReLib.Mods, src/ReLib.Mods.Import, src/ReLib.Mods.Providers.Modrinth, src/ReLib.Mods.Providers.CurseForge
+- reference consumer: samples/ReLib.Samples.ConsoleLauncher
 ```
 
 ## Architecture Overview

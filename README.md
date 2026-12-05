@@ -2,7 +2,7 @@
 
 [![NuGet](https://img.shields.io/nuget/v/ReLib?label=ReLib)](https://www.nuget.org/packages/ReLib)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/ReLib)](https://www.nuget.org/packages/ReLib)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/rookstudio/ReLib/blob/main/LICENSE)
 
 A .NET 10 library for resolving, installing, and launching **Minecraft Java Edition** with
 support for vanilla and every major mod loader — Forge, NeoForge, Fabric, Quilt, LiteLoader.
@@ -161,11 +161,11 @@ Console.WriteLine($"Started: {result.Started}, ExitCode: {result.ExitCode}");
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for build, test, and PR guidelines.
+See [CONTRIBUTING.md](https://github.com/rookstudio/ReLib/blob/main/CONTRIBUTING.md) for build, test, and PR guidelines.
 
 ## License
 
-[MIT](LICENSE) © Hoxiee
+[MIT](https://github.com/rookstudio/ReLib/blob/main/LICENSE) © Hoxiee
 
 ## Legal
 

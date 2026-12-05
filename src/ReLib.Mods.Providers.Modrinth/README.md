@@ -2,7 +2,7 @@
 
 [![NuGet](https://img.shields.io/nuget/v/ReLib.Mods.Providers.Modrinth.svg)](https://www.nuget.org/packages/ReLib.Mods.Providers.Modrinth)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/ReLib.Mods.Providers.Modrinth.svg)](https://www.nuget.org/packages/ReLib.Mods.Providers.Modrinth)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/rookstudio/ReLib/blob/main/LICENSE)
 
 Modrinth API provider for ReLib.Mods — search, metadata, and download of mods.
 
@@ -20,11 +20,11 @@ var provider = new ModrinthModProvider(http, new ReLibModsConfig { EnableSearchC
 
 ## Contributing
 
-See [CONTRIBUTING](../../../CONTRIBUTING.md).
+See [CONTRIBUTING](https://github.com/rookstudio/ReLib/blob/main/CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE) © Hoxiee
+[MIT](https://github.com/rookstudio/ReLib/blob/main/LICENSE) © Hoxiee
 
 ## Legal
 

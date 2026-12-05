@@ -33,6 +33,29 @@ public sealed class GameFileExtractorNativesTests : IDisposable
     }
 
     [Fact]
+    public async Task ExtractNativesAsync_ModernStandaloneClassifier_ExtractsNative()
+    {
+        var librariesDir = Path.Combine(_tempDir, "libraries");
+        var nativeName = $"org.lwjgl:lwjgl:3.3.3:natives-{Platform.OsName}";
+        var profile = new LaunchProfile
+        {
+            MainClass = "example.Main",
+            Libraries =
+            [
+                new LibraryEntry { Name = nativeName, Sha1 = new string('a', 40) },
+            ],
+        };
+        var nativePath = LibraryPathResolver.ResolveLocalPath(
+            new LibraryEntry { Name = nativeName }, librariesDir);
+        CreateNativeJar(nativePath, "nested/libsample.so");
+
+        await GameFileExtractor.ExtractNativesAsync(
+            profile, librariesDir, Path.Combine(_tempDir, "natives"), CancellationToken.None);
+
+        File.Exists(Path.Combine(_tempDir, "natives", "libsample.so")).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task ExtractNativesAsync_PreCancelled_PropagatesCancellation()
     {
         var profile = CreateProfile(out _);

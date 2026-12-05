@@ -112,7 +112,7 @@ public sealed class ReLibClient : IDisposable
     /// <para>Java is pre-warmed here but is not required to succeed: a runtime that cannot be
     /// provisioned is logged and the game files install regardless, because the launch path runs
     /// the same Java step and is the place that reports the failure. A completed install therefore
-    /// does not by itself promise that <see cref="LaunchAsync"/> will find a JVM.</para></summary>
+    /// does not by itself promise that <c>LaunchAsync(profile, …)</c> will find a JVM.</para></summary>
     /// <exception cref="ComponentNotFoundException">The source has no component matching
     /// <paramref name="uid"/> at <paramref name="version"/>.</exception>
     public async Task<LaunchProfile> InstallAsync(string uid, string version,
@@ -198,6 +198,54 @@ public sealed class ReLibClient : IDisposable
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(paths);
         return _install.DescribeInstallAsync(profile, version, paths, assetIndexCacheDir, ct);
+    }
+
+    /// <summary>Describe the exact process invocation for a resolved profile without starting it.
+    /// The caller gets the selected Java executable, the final JVM and game arguments, the working
+    /// directory and the optional environment; handing that same <see cref="ProcessLaunchConfig"/>
+    /// to <see cref="LaunchAsync(ProcessLaunchConfig, bool, CancellationToken)"/> starts exactly
+    /// what was described. Java resolution is the same one the real launch performs, so a preview
+    /// on a machine with a declared managed runtime inspects that runtime rather than silently
+    /// substituting a different one.</summary>
+    public Task<ProcessLaunchConfig> DescribeLaunchAsync(
+        LaunchProfile profile,
+        PlaceholderContext context,
+        PathsConfig paths,
+        LaunchOptions? options = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(paths);
+        return _launch.DescribeLaunchAsync(profile, context, paths, options, ct);
+    }
+
+    /// <summary>Start an invocation returned by
+    /// <see cref="DescribeLaunchAsync(LaunchProfile, PlaceholderContext, PathsConfig,
+    /// LaunchOptions?, CancellationToken)"/> verbatim. No profile resolution, Java discovery,
+    /// placeholder expansion or trait work is repeated, so an approved config is the config that
+    /// starts. Pre/post hooks are not run on this path.</summary>
+    public Task<ProcessResult> LaunchAsync(
+        ProcessLaunchConfig config,
+        bool waitForExit = true,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return _launch.LaunchAsync(config, waitForExit, ct);
+    }
+
+    /// <summary>Describe the native classifier jars a profile contributes on this platform,
+    /// without reading the asset index. The selection is the same one
+    /// <see cref="DescribeInstallAsync"/> reports, so a caller that derives a native projection
+    /// target here and materialises that plan reaches one source, not two.</summary>
+    public IReadOnlyList<NativeLibrarySource> DescribeNatives(
+        LaunchProfile profile,
+        PathsConfig paths,
+        string gameDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(paths);
+        return _install.DescribeNatives(profile, paths, gameDirectory);
     }
 
     /// <summary>Select an already-installed Java runtime for a profile. An explicit target is
@@ -309,14 +357,28 @@ public sealed class ReLibClient : IDisposable
     /// <summary>Build the command line without launching, for <c>--print</c>-style output.
     ///
     /// <para>"Without launching" covers the JVM only. Everything up to the process start is the
-    /// same pipeline <see cref="LaunchAsync"/> runs, Java resolution included — so on a machine
+    /// same pipeline <c>LaunchAsync(profile, …)</c> runs, Java resolution included — so on a machine
     /// with no suitable runtime this downloads and installs one, and throws when it cannot. That
     /// is deliberate: a printed command line naming a <c>java</c> binary that does not exist would
     /// be worse than a failure. Note it resolves Java against default <see cref="PathsConfig"/>
     /// values rather than the ones a real launch would pass, so the runtime named here can differ
-    /// from the one <see cref="LaunchAsync"/> picks.</para></summary>
+    /// from the one <c>LaunchAsync(profile, …)</c> picks.</para></summary>
     /// <exception cref="ReLib.Engine.Abstractions.Java.JavaRuntimeNotFoundException">No Java
     /// runtime could be located or installed for the profile's requirement.</exception>
     public Task<string> BuildCommandLineAsync(LaunchProfile profile, PlaceholderContext context, CancellationToken ct = default)
         => _launch.BuildCommandLineAsync(profile, context, ct);
+
+    /// <summary>Build the command line through the caller's own paths and launch options. This is
+    /// the same assembly path as a real launch; the historical overload above keeps its
+    /// empty-paths behavior for callers that only need a printout.</summary>
+    public Task<string> BuildCommandLineAsync(
+        LaunchProfile profile,
+        PlaceholderContext context,
+        PathsConfig paths,
+        LaunchOptions? options = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        return _launch.BuildCommandLineAsync(profile, context, paths, options, ct);
+    }
 }

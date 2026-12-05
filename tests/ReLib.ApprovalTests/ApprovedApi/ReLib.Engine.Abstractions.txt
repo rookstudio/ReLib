@@ -37,6 +37,7 @@ namespace ReLib.Engine.Abstractions.Install
     public interface IGameFileExtractor
     {
         System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Install.InstallPlan> DescribeInstallAsync(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, string version, ReLib.Meta.Abstractions.Profiles.PathsConfig paths, System.Net.Http.HttpClient http, string? assetIndexCacheDir = null, System.Threading.CancellationToken ct = default);
+        System.Collections.Generic.IReadOnlyList<ReLib.Engine.Abstractions.Install.NativeLibrarySource> DescribeNatives(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, ReLib.Meta.Abstractions.Profiles.PathsConfig paths, string gameDirectory);
         System.Threading.Tasks.Task<System.Collections.Generic.List<ReLib.Engine.Abstractions.Install.GameFileEntry>> ExtractAsync(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, string version, ReLib.Meta.Abstractions.Profiles.PathsConfig paths, ReLib.Engine.Abstractions.Java.JavaRuntimeInfo? javaInfo, System.Net.Http.HttpClient http, System.Threading.CancellationToken ct);
         System.Threading.Tasks.Task MaterializeLegacyAssetsAsync(string assetsDir, string? assetIndexId, string gameDir, System.Threading.CancellationToken ct = default);
     }
@@ -222,6 +223,9 @@ namespace ReLib.Engine.Abstractions.Launch
     public interface ILaunchExecutor
     {
         System.Threading.Tasks.Task<string> BuildCommandLineAsync(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, ReLib.Engine.Abstractions.Placeholders.PlaceholderContext context, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<string> BuildCommandLineAsync(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, ReLib.Engine.Abstractions.Placeholders.PlaceholderContext context, ReLib.Meta.Abstractions.Profiles.PathsConfig paths, ReLib.Engine.Abstractions.Launch.LaunchOptions? options = null, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Process.ProcessLaunchConfig> DescribeLaunchAsync(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, ReLib.Engine.Abstractions.Placeholders.PlaceholderContext context, ReLib.Meta.Abstractions.Profiles.PathsConfig paths, ReLib.Engine.Abstractions.Launch.LaunchOptions? options = null, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Process.ProcessResult> LaunchAsync(ReLib.Engine.Abstractions.Process.ProcessLaunchConfig config, bool waitForExit = true, System.Threading.CancellationToken ct = default);
         System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Process.ProcessResult> LaunchAsync(ReLib.Meta.Abstractions.Profiles.LaunchProfile profile, ReLib.Engine.Abstractions.Placeholders.PlaceholderContext context, ReLib.Meta.Abstractions.Profiles.PathsConfig paths, ReLib.Engine.Abstractions.Launch.LaunchOptions? options = null, bool waitForExit = true, System.Threading.CancellationToken ct = default);
     }
     public interface ILaunchTierStrategies

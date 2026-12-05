@@ -63,6 +63,12 @@ moved here.
   and tree recipe) for launchers that apply downloads through their own governed storage layer.
 - **Launch tiers** — one strategy per mechanism: plain classpath (vanilla/Fabric/Quilt),
   LaunchWrapper (legacy Forge/LiteLoader), and ModLauncher (modern Forge/NeoForge).
+- **Launch description** — `DescribeLaunchAsync` returns the exact `ProcessLaunchConfig` a launch
+  would start; `LaunchAsync(config)` starts that config verbatim, so a preview/approval surface and
+  the real start cannot diverge. The command-line printer uses the same assembly path.
+- **Native selection** — `DescribeNatives` and `InstallPlan.Natives` cover both legacy per-OS
+  `natives` maps and modern standalone `:natives-<platform>` classifier libraries, so a caller
+  that projects natives into its own store does not have to reclassify the profile.
 - **Pluggable auth** — Microsoft (device-code OAuth), Ely.by; offline play via the ReLib.Auth.Offline package + explicit authenticator registration.
 - **Mod loading** — metadata providers for Modrinth and CurseForge, plus modpack importers
   (mrpack, MultiMC, CurseForge, Technic).

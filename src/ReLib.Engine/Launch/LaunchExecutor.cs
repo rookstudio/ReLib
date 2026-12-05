@@ -84,9 +84,8 @@ internal sealed class LaunchExecutor : ILaunchExecutor
                     $"Pre-launch command failed with exit code {preResult.ExitCode}");
         }
 
-        var javaPath = await ResolveJavaPathAsync(profile, context, paths, ct).ConfigureAwait(false);
-        var config = AssembleConfig(profile, context, javaPath, options);
-
+        var config = await DescribeLaunchAsync(profile, context, paths, options, ct)
+            .ConfigureAwait(false);
         var result = await _processLauncher.RunAsync(config, waitForExit, ct).ConfigureAwait(false);
 
         // Post-exit hook (skipped for detached launches — the game is still running)
@@ -100,16 +99,55 @@ internal sealed class LaunchExecutor : ILaunchExecutor
         return result;
     }
 
+    /// <summary>Describe the exact invocation without starting it. This is the one assembly path:
+    /// <see cref="LaunchAsync(LaunchProfile, PlaceholderContext, PathsConfig, LaunchOptions?,
+    /// bool, CancellationToken)"/> and the command-line printer both call it, and the caller can
+    /// hand the returned config back to <see cref="LaunchAsync(ProcessLaunchConfig, bool,
+    /// CancellationToken)"/> so approval and start cannot diverge.</summary>
+    public async Task<ProcessLaunchConfig> DescribeLaunchAsync(
+        LaunchProfile profile,
+        PlaceholderContext context,
+        PathsConfig paths,
+        LaunchOptions? options = null,
+        CancellationToken ct = default)
+    {
+        var javaPath = await ResolveJavaPathAsync(profile, context, paths, ct).ConfigureAwait(false);
+        return AssembleConfig(profile, context, javaPath, options);
+    }
+
+    /// <summary>Start an already described config verbatim. No hooks run here because a
+    /// <see cref="ProcessLaunchConfig"/> carries none; the profile-owning caller keeps that
+    /// sequencing.</summary>
+    public Task<ProcessResult> LaunchAsync(
+        ProcessLaunchConfig config,
+        bool waitForExit = true,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return _processLauncher.RunAsync(config, waitForExit, ct);
+    }
+
     /// <summary>Build the command line for verification without executing (--print mode).
-    /// Runs the same pipeline as <see cref="LaunchAsync"/> — including Java resolution,
-    /// which may install a runtime — and throws the same exceptions. No paths parameter:
-    /// the print path resolves Java with default paths (the classpath is already in the context).</summary>
+    /// Runs the same pipeline as <c>LaunchAsync(profile, …)</c> — including Java resolution,
+    /// which may install a runtime — and throws the same exceptions. This historical overload
+    /// resolves Java against empty paths; use the paths-aware overload when the caller already
+    /// has a runtime layout.</summary>
     public async Task<string> BuildCommandLineAsync(
         LaunchProfile profile, PlaceholderContext context, CancellationToken ct = default)
-    {
-        var javaPath = await ResolveJavaPathAsync(profile, context, new PathsConfig(), ct)
+        => await BuildCommandLineAsync(profile, context, new PathsConfig(), options: null, ct)
             .ConfigureAwait(false);
-        var config = AssembleConfig(profile, context, javaPath, options: null);
+
+    /// <summary>Build the command line through the same describe pipeline, against the caller's
+    /// paths and launch options.</summary>
+    public async Task<string> BuildCommandLineAsync(
+        LaunchProfile profile,
+        PlaceholderContext context,
+        PathsConfig paths,
+        LaunchOptions? options = null,
+        CancellationToken ct = default)
+    {
+        var config = await DescribeLaunchAsync(profile, context, paths, options, ct)
+            .ConfigureAwait(false);
         return _processLauncher.BuildCommandLine(config);
     }
 

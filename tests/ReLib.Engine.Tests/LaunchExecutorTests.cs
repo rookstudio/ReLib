@@ -283,6 +283,25 @@ public class LaunchExecutorTests
         printed.Should().Be(launcher.BuildCommandLine(launcher.LastConfig!));
     }
 
+    [Fact]
+    public async Task DescribeLaunch_ReturnsTheConfigThatExactStartUsesVerbatim()
+    {
+        var launcher = new RecordingLauncher();
+        var executor = CreateExecutor(launcher: launcher);
+        var profile = CreateProfile(jvmArgs: ["-Xmx2G", "${classpath}"]);
+        var context = CreateContext();
+
+        var described = await executor.DescribeLaunchAsync(profile, context, new PathsConfig());
+        launcher.LastConfig.Should().BeNull();
+
+        var result = await executor.LaunchAsync(described);
+
+        result.ExitCode.Should().Be(0);
+        launcher.LastConfig.Should().BeSameAs(described);
+        described.MainClass.Should().Be(profile.MainClass);
+        described.JvmArguments.Should().NotContain("${classpath}");
+    }
+
     // ── Pre/post hooks ──────────────────────────────────────────
 
     [Fact]

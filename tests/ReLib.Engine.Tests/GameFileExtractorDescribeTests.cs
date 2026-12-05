@@ -3,6 +3,7 @@ using System.Text;
 using FluentAssertions;
 using ReLib.Engine.Abstractions.Install;
 using ReLib.Engine.Installer;
+using ReLib.Meta.Abstractions;
 using ReLib.Meta.Abstractions.Libraries;
 using ReLib.Meta.Abstractions.Profiles;
 using ReLib.TestKit.Builders;
@@ -137,6 +138,35 @@ public class GameFileExtractorDescribeTests
         source.RelativePath.Should().Contain("natives-");
         source.ExtractExcludes.Should().Equal("META-INF/");
         plan.Files.Select(f => f.RelativePath).Should().Contain(source.RelativePath);
+    }
+
+    [Fact]
+    public async Task Describes_a_modern_standalone_native_classifier()
+    {
+        using var tmp = new TempDir();
+        var gameDir = tmp.Path;
+        var assetsDir = Path.Combine(gameDir, "assets");
+        var nativeName = $"org.lwjgl:lwjgl:3.3.3:natives-{Platform.OsName}";
+
+        var profile = new LaunchProfileBuilder()
+            .WithLibraries(
+                new LibraryEntry
+                {
+                    Name = nativeName,
+                    Url = "https://example.com/lwjgl-natives.jar",
+                    Sha1 = new string('e', 40),
+                    Size = 30,
+                })
+            .Build();
+
+        var plan = await Describe(profile, "1.21.1", gameDir, assetsDir);
+
+        plan.Natives.Should().ContainSingle();
+        var source = plan.Natives.Single();
+        source.RelativePath.Should().Contain("natives-");
+        source.Digest.Should().Be(new string('e', 40));
+        source.DigestAlgorithm.Should().Be(FileHashAlgorithm.Sha1);
+        plan.Files.Select(file => file.RelativePath).Should().Contain(source.RelativePath);
     }
 
     private static async Task<InstallPlan> Describe(

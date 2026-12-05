@@ -160,48 +160,60 @@ internal sealed class GameFileExtractor : IGameFileExtractor
             }
         }
 
-        var natives = DescribeNatives(profile, paths, gameDir, files);
+        var natives = DescribeNatives(
+            profile,
+            paths.LibrariesDirectory ?? Path.Combine(gameDir, "libraries"),
+            gameDir,
+            new HashSet<string>(
+                files.Select(file => file.RelativePath), StringComparer.OrdinalIgnoreCase));
         var legacyAssets = await DescribeLegacyAssetsAsync(
             profile, paths, gameDir, version, assetIndexCacheDir, ct).ConfigureAwait(false);
 
         return new InstallPlan { Files = files, Natives = natives, LegacyAssets = legacyAssets };
     }
 
+    /// <inheritdoc />
+    public IReadOnlyList<NativeLibrarySource> DescribeNatives(
+        LaunchProfile profile, PathsConfig paths, string gameDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameDirectory);
+        var gameDir = gameDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var librariesDir = paths.LibrariesDirectory ?? Path.Combine(gameDir, "libraries");
+        var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in ExtractLibraries(profile, paths))
+            present.Add(Relative(gameDir, entry.Path));
+        foreach (var entry in ExtractLibrarySet(profile.InstallerLibraries, paths))
+            present.Add(Relative(gameDir, entry.Path));
+        return DescribeNatives(profile, librariesDir, gameDir, present);
+    }
+
     /// <summary>The native classifier jars to unpack, mirroring <see cref="ExtractNativesAsync"/>'s
     /// selection but described rather than executed. Only sources whose jar is actually a download
     /// entry are listed, so the extraction never names a file that will not be on disk.</summary>
     private static IReadOnlyList<NativeLibrarySource> DescribeNatives(
-        LaunchProfile profile, PathsConfig paths, string gameDir, IReadOnlyList<InstallFile> files)
+        LaunchProfile profile, string librariesDir, string gameDir, IReadOnlySet<string> present)
     {
-        var librariesDir = paths.LibrariesDirectory;
-        var present = new HashSet<string>(files.Select(f => f.RelativePath), StringComparer.OrdinalIgnoreCase);
         var natives = new List<NativeLibrarySource>();
 
         foreach (var library in profile.Libraries)
         {
-            if (library.Natives is null || library.Natives.Natives.Count == 0)
-                continue;
-            var classifier = ResolveNativeClassifier(library.Natives.Natives);
-            if (classifier is null)
+            if (!TryNativeSource(
+                library, librariesDir,
+                out var nativePath, out var digest, out var algorithm, out var excludes))
                 continue;
 
-            var coordinate = BuildClassifierCoordinate(library.Name, classifier);
-            var nativePath = LibraryPathResolver.ResolveLocalPath(
-                new LibraryEntry { Name = coordinate }, librariesDir);
             var relative = Relative(gameDir, nativePath);
             if (!present.Contains(relative))
                 continue; // No downloadable classifier jar — nothing to extract.
-
-            string? digest = null;
-            if (library.Classifiers?.TryGetValue(classifier, out var artifact) == true)
-                digest = artifact.Sha1;
 
             natives.Add(new NativeLibrarySource
             {
                 RelativePath = relative,
                 Digest = digest,
-                DigestAlgorithm = FileHashAlgorithm.Sha1,
-                ExtractExcludes = library.ExtractExcludes,
+                DigestAlgorithm = algorithm,
+                ExtractExcludes = excludes,
             });
         }
 
@@ -775,23 +787,17 @@ internal sealed class GameFileExtractor : IGameFileExtractor
 
         foreach (var library in profile.Libraries)
         {
-            if (library.Natives == null || library.Natives.Natives.Count == 0)
+            if (!TryNativeSource(
+                library, resolvedLibrariesDir,
+                out var nativePath, out _, out _, out var excludes))
                 continue;
-
-            var classifier = ResolveNativeClassifier(library.Natives.Natives);
-            if (classifier == null)
-                continue;
-
-            var nativeName = BuildClassifierCoordinate(library.Name, classifier);
-            var nativePath = LibraryPathResolver.ResolveLocalPath(
-                new LibraryEntry { Name = nativeName }, resolvedLibrariesDir);
 
             if (!File.Exists(nativePath))
                 continue;
 
             try
             {
-                await ExtractNativesFromJarAsync(nativePath, resolvedNativesDir, library.ExtractExcludes, ct)
+                await ExtractNativesFromJarAsync(nativePath, resolvedNativesDir, excludes, ct)
                     .ConfigureAwait(false);
             }
             catch (InvalidDataException)
@@ -863,6 +869,71 @@ internal sealed class GameFileExtractor : IGameFileExtractor
             }
         }
     }
+
+    /// <summary>The native jar one library contributes on this platform, in either metadata shape:
+    /// a legacy parent library with a per-OS <c>natives</c> map and classifier download, or a modern
+    /// standalone library whose own coordinate already carries <c>:natives-&lt;platform&gt;</c> and
+    /// no map at all. The two are deliberately resolved in one place so the install description and
+    /// the extractor cannot disagree about which file is native.</summary>
+    private static bool TryNativeSource(
+        LibraryEntry library,
+        string librariesDir,
+        out string nativePath,
+        out string? digest,
+        out FileHashAlgorithm algorithm,
+        out IReadOnlyList<string> excludes)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        nativePath = string.Empty;
+        digest = null;
+        algorithm = FileHashAlgorithm.Sha1;
+        excludes = library.ExtractExcludes;
+
+        if (library.Natives is { Natives.Count: > 0 })
+        {
+            var classifier = ResolveNativeClassifier(library.Natives.Natives);
+            if (classifier is null)
+                return false;
+
+            var coordinate = BuildClassifierCoordinate(library.Name, classifier);
+            nativePath = LibraryPathResolver.ResolveLocalPath(
+                new LibraryEntry { Name = coordinate }, librariesDir);
+            if (library.Classifiers?.TryGetValue(classifier, out var artifact) == true)
+                digest = artifact.Sha1;
+            return true;
+        }
+
+        var parts = library.Name.Split(':');
+        if (parts.Length < 4)
+            return false;
+        var classifierName = parts[3].Split('@')[0]
+            .Replace("${arch}", Environment.Is64BitOperatingSystem ? "64" : "32", StringComparison.Ordinal);
+        if (!IsPlatformNativeClassifier(classifierName))
+            return false;
+
+        nativePath = LibraryPathResolver.ResolveLocalPath(library, librariesDir);
+        if (!string.IsNullOrWhiteSpace(library.Sha1))
+        {
+            digest = library.Sha1;
+            algorithm = FileHashAlgorithm.Sha1;
+        }
+        else if (!string.IsNullOrWhiteSpace(library.Sha256))
+        {
+            digest = library.Sha256;
+            algorithm = FileHashAlgorithm.Sha256;
+        }
+        return true;
+    }
+
+    /// <summary>True when a standalone classifier names this machine's natives: the exact variant
+    /// (<c>natives-linux-arm64</c>) or its family (<c>natives-linux</c>). Another OS's natives and
+    /// non-native classifiers such as <c>sources</c> are not selected.</summary>
+    private static bool IsPlatformNativeClassifier(string classifier) =>
+        string.Equals(classifier, $"natives-{Platform.OsName}", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(
+            classifier,
+            $"natives-{Platform.OsFamily(Platform.OsName)}",
+            StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Resolve the platform-specific classifier name from a natives dictionary.
     /// The dictionary maps OS names to classifier suffixes

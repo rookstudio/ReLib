@@ -38,6 +38,17 @@ public interface IGameFileExtractor
         string? assetIndexCacheDir = null,
         CancellationToken ct = default);
 
+    /// <summary>Describe the native classifier jars one profile contributes on this platform,
+    /// without reading the asset index or downloading anything. Both metadata shapes are covered:
+    /// a legacy per-OS <c>natives</c> map and a modern standalone <c>:natives-&lt;platform&gt;</c>
+    /// library. Every result names a file the matching install description also lists; a caller
+    /// that derives a content-addressed native target from these sources and a plan from
+    /// <see cref="DescribeInstallAsync"/> sees one selection, not two.</summary>
+    IReadOnlyList<NativeLibrarySource> DescribeNatives(
+        LaunchProfile profile,
+        PathsConfig paths,
+        string gameDirectory);
+
     /// <summary>Materialise asset objects under their original names for the pre-1.8 layouts.
     /// A <c>legacy</c> index ("virtual") is copied to <c>assets/virtual/&lt;index-id&gt;/</c>; a
     /// <c>pre-1.6</c> index ("map_to_resources") is copied to <c>&lt;gameDir&gt;/resources/</c>,

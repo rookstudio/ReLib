@@ -96,4 +96,11 @@ sealed class InstallService : IInstallService
         string? assetIndexCacheDir = null,
         CancellationToken ct = default)
         => _extractor.DescribeInstallAsync(profile, version, paths, _http, assetIndexCacheDir, ct);
+
+    /// <inheritdoc />
+    public IReadOnlyList<NativeLibrarySource> DescribeNatives(
+        LaunchProfile profile,
+        PathsConfig paths,
+        string gameDirectory)
+        => _extractor.DescribeNatives(profile, paths, gameDirectory);
 }

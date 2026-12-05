@@ -22,8 +22,37 @@ public interface ILaunchExecutor
         bool waitForExit = true,
         CancellationToken ct = default);
 
+    /// <summary>Describe the exact process invocation without starting it: the same Java step,
+    /// placeholder expansion, trait application and tier dispatch <c>LaunchAsync(profile, …)</c>
+    /// performs, returned as a <see cref="ProcessLaunchConfig"/>. The caller can inspect, approve,
+    /// or start exactly this config; no pre/post hooks run here.</summary>
+    Task<ProcessLaunchConfig> DescribeLaunchAsync(
+        LaunchProfile profile,
+        PlaceholderContext context,
+        PathsConfig paths,
+        LaunchOptions? options = null,
+        CancellationToken ct = default);
+
+    /// <summary>Start an already described invocation verbatim. This is the start half of
+    /// <see cref="DescribeLaunchAsync"/>: no profile, Java discovery, placeholder or trait work is
+    /// repeated, so what was approved is what starts. Pre/post hooks are the caller's concern on
+    /// this path.</summary>
+    Task<ProcessResult> LaunchAsync(
+        ProcessLaunchConfig config,
+        bool waitForExit = true,
+        CancellationToken ct = default);
+
     /// <summary>Build the command line without launching (for --print mode). Runs the same
-    /// pipeline as <see cref="LaunchAsync"/> — including Java resolution, which may install
+    /// pipeline as <c>LaunchAsync(profile, …)</c> — including Java resolution, which may install
     /// a runtime — and throws the same exceptions.</summary>
     Task<string> BuildCommandLineAsync(LaunchProfile profile, PlaceholderContext context, CancellationToken ct = default);
+
+    /// <summary>Build the command line with the caller's paths and launch options. The default
+    /// overload preserves the historical behavior of resolving Java against empty paths.</summary>
+    Task<string> BuildCommandLineAsync(
+        LaunchProfile profile,
+        PlaceholderContext context,
+        PathsConfig paths,
+        LaunchOptions? options = null,
+        CancellationToken ct = default);
 }

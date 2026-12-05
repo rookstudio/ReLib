@@ -26,4 +26,10 @@ interface IInstallService
         PathsConfig paths,
         string? assetIndexCacheDir = null,
         CancellationToken ct = default);
+
+    /// <summary>Describe the native sources of a profile without reading its asset index.</summary>
+    IReadOnlyList<NativeLibrarySource> DescribeNatives(
+        LaunchProfile profile,
+        PathsConfig paths,
+        string gameDirectory);
 }

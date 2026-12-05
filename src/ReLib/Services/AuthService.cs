@@ -3,7 +3,8 @@ using ReLib.Auth.Abstractions;
 namespace ReLib.Services;
 
 /// <summary>Resolves auth sessions from configuration: pre-configured session or authenticator.
-/// No implicit fallback — offline play requires explicit registration of an authenticator.</summary>
+/// The authenticator is tried silent → refresh → interactive. No implicit offline fallback —
+/// offline play requires explicit registration of an authenticator.</summary>
 sealed class AuthService : IAuthService
 {
     public async Task<AuthSession> ResolveSessionAsync(AuthConfig config, CancellationToken ct)
@@ -16,34 +17,30 @@ sealed class AuthService : IAuthService
         // password from an unreachable auth server from a revoked refresh token.
         List<Exception>? failures = null;
 
-        // Try authenticator if no session
-        if (session == null && config.Authenticator != null)
+        // Try authenticator if no session. Silent reuses a cached access token; Refresh renews
+        // an expired one without prompting; Interactive is the last resort. Cancellation from any
+        // attempt propagates immediately and never starts the next mode.
+        var authenticator = config.Authenticator;
+        if (session == null && authenticator != null)
         {
-            // Try silent first (reuse existing token)
-            try
-            {
-                session = await config.Authenticator.AuthenticateAsync(
-                    AuthenticateMode.Silent, ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // Silent failed — try interactive below
-                failures = [ex];
-            }
-
-            if (session == null || !session.IsValid)
+            async Task<AuthSession?> AttemptAsync(AuthenticateMode mode)
             {
                 try
                 {
-                    session = await config.Authenticator.AuthenticateAsync(
-                        AuthenticateMode.Interactive, ct).ConfigureAwait(false);
+                    var candidate = await authenticator.AuthenticateAsync(mode, ct)
+                        .ConfigureAwait(false);
+                    return candidate is { IsValid: true } ? candidate : null;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // Interactive also failed — no session available
                     (failures ??= []).Add(ex);
+                    return null;
                 }
             }
+
+            session = await AttemptAsync(AuthenticateMode.Silent).ConfigureAwait(false);
+            session ??= await AttemptAsync(AuthenticateMode.Refresh).ConfigureAwait(false);
+            session ??= await AttemptAsync(AuthenticateMode.Interactive).ConfigureAwait(false);
         }
 
         // No implicit offline fallback: offline play requires an explicitly registered

@@ -66,6 +66,28 @@ public class AuthSessionResolutionTests
     }
 
     [Fact]
+    public async Task ResolveSession_ExpiredSilent_RefreshesWithoutPrompting()
+    {
+        var refreshed = ValidSession("RefreshedPlayer");
+        var authenticator = Substitute.For<IAuthenticator>();
+        authenticator.AuthenticateAsync(AuthenticateMode.Silent, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new AuthSessionUnavailableException("expired"));
+        authenticator.AuthenticateAsync(AuthenticateMode.Refresh, Arg.Any<CancellationToken>())
+            .Returns(refreshed);
+        var client = ReLibClientFactory.Create(new ReLibClientOptions
+        {
+            Meta = new MetaConfig { Source = new InMemoryMetaSource() },
+            Auth = new AuthConfig { Authenticator = authenticator },
+        });
+
+        var resolved = await client.ResolveSessionAsync();
+
+        resolved.Should().BeSameAs(refreshed);
+        await authenticator.DidNotReceive().AuthenticateAsync(
+            AuthenticateMode.Interactive, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task ResolveSession_AuthenticatorCancelled_PropagatesCancellation()
     {
         var authenticator = Substitute.For<IAuthenticator>();

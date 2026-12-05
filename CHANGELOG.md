@@ -28,6 +28,13 @@ Release notes are auto-generated from PRs and mirrored here.
   extraction enforces size/ratio limits with atomic writes. MultiMC canonical loader uids and
   CurseForge custom override roots are honored. Modrinth search no longer advertises a version
   number as a file id; CurseForge MD5 is not exposed as SHA-256.
+- **Providers:** the configured User-Agent is applied per request when the caller's HttpClient
+  has none; provider construction no longer mutates shared client default headers. Session
+  resolution now tries silent → refresh → interactive before reporting failure.
+- **Import/API:** archive extraction rejects symlink and special-file entries. The historical
+  three-argument `ExtractOverrides` signature is preserved as an overload, and new
+  `IGameFileExtractor`/`ILaunchExecutor` members have default implementations that fail explicitly
+  instead of breaking older third-party implementers at type load.
 - **Content/auth:** content downloads use response-header streaming, cache hits are hash-verified
   and repaired, `ContentCache`/`ContentInstaller` dispose owned clients, and paths tolerate
   trailing separators. Optional Ely.by skin failures and HTTP timeouts no longer fail authentication;

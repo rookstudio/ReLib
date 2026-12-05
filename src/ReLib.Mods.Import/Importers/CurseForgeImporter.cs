@@ -137,8 +137,9 @@ public sealed class CurseForgeImporter : IModpackImporter
 
         // Extract overrides from ZIP (the returned paths are the OverrideFiles)
         var overrides = _core.ExtractOverrides(
-            packPath, instancePath, ct: ct,
-            overridesRoot: string.IsNullOrWhiteSpace(manifest.Overrides) ? "overrides" : manifest.Overrides);
+            packPath, instancePath,
+            string.IsNullOrWhiteSpace(manifest.Overrides) ? "overrides" : manifest.Overrides,
+            ct: ct);
 
         progress?.Report(100);
 

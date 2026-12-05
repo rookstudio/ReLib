@@ -31,7 +31,9 @@ public interface ILaunchExecutor
         PlaceholderContext context,
         PathsConfig paths,
         LaunchOptions? options = null,
-        CancellationToken ct = default);
+        CancellationToken ct = default)
+        => throw new NotSupportedException(
+            "This ILaunchExecutor implementation predates exact launch description.");
 
     /// <summary>Start an already described invocation verbatim. This is the start half of
     /// <see cref="DescribeLaunchAsync"/>: no profile, Java discovery, placeholder or trait work is
@@ -40,7 +42,9 @@ public interface ILaunchExecutor
     Task<ProcessResult> LaunchAsync(
         ProcessLaunchConfig config,
         bool waitForExit = true,
-        CancellationToken ct = default);
+        CancellationToken ct = default)
+        => throw new NotSupportedException(
+            "This ILaunchExecutor implementation predates starting a described config.");
 
     /// <summary>Build the command line without launching (for --print mode). Runs the same
     /// pipeline as <c>LaunchAsync(profile, …)</c> — including Java resolution, which may install
@@ -54,5 +58,7 @@ public interface ILaunchExecutor
         PlaceholderContext context,
         PathsConfig paths,
         LaunchOptions? options = null,
-        CancellationToken ct = default);
+        CancellationToken ct = default)
+        => throw new NotSupportedException(
+            "This ILaunchExecutor implementation predates path-aware command-line building.");
 }

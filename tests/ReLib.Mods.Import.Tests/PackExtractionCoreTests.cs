@@ -78,6 +78,23 @@ public class PackExtractionCoreTests
     }
 
     [Fact]
+    public void ExtractOverrides_RejectsSymbolicLinkEntry()
+    {
+        var pack = CreateZip(("overrides/link", "target"));
+        using (var archive = ZipFile.Open(pack, ZipArchiveMode.Update))
+        {
+            var entry = archive.GetEntry("overrides/link")!;
+            entry.ExternalAttributes = 0xA000 << 16;
+        }
+
+        var act = () => new PackExtractionCore(new HttpClient())
+            .ExtractOverrides(pack, NewTempDir());
+
+        act.Should().Throw<ModpackImportException>()
+            .WithMessage("*symbolic link*");
+    }
+
+    [Fact]
     public void ExtractRootDirectories_ExtractsOnlyKnownDirs()
     {
         var pack = CreateZip(

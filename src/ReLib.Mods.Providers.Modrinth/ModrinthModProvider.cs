@@ -35,10 +35,8 @@ public sealed class ModrinthModProvider : IModProvider, IDisposable
         _ownsClient = ownsClient;
         var cfg = config ?? new ReLibModsConfig();
         _core = new ModProviderCore(http, cfg, ModSource.Modrinth);
-        // The Modrinth API mandates a uniquely-identifying User-Agent; apply the
-        // configured value when the injected client does not already set one.
-        if (_http.DefaultRequestHeaders.UserAgent.Count == 0)
-            _http.DefaultRequestHeaders.UserAgent.ParseAdd(cfg.UserAgent);
+        // The core adds the configured User-Agent per request when the caller's client does
+        // not already set one. Do not mutate the shared client here.
     }
 
     /// <inheritdoc/>

@@ -47,7 +47,9 @@ public interface IGameFileExtractor
     IReadOnlyList<NativeLibrarySource> DescribeNatives(
         LaunchProfile profile,
         PathsConfig paths,
-        string gameDirectory);
+        string gameDirectory)
+        => throw new NotSupportedException(
+            "This IGameFileExtractor implementation predates native description support.");
 
     /// <summary>Materialise asset objects under their original names for the pre-1.8 layouts.
     /// A <c>legacy</c> index ("virtual") is copied to <c>assets/virtual/&lt;index-id&gt;/</c>; a

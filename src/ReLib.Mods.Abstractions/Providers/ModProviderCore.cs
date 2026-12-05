@@ -17,6 +17,7 @@ public sealed class ModProviderCore
     private readonly ReLibModsConfig _config;
     private readonly ModSource _source;
     private readonly SearchCache? _cache;
+    private readonly string? _requestUserAgent;
 
     /// <param name="http">HttpClient used for all provider API calls and downloads.</param>
     /// <param name="config">Mods configuration.</param>
@@ -26,6 +27,11 @@ public sealed class ModProviderCore
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _source = source;
+        // Never mutate a caller-owned HttpClient's default headers. If the client already
+        // identifies itself, keep that identity; otherwise add the configured one per request.
+        _requestUserAgent = http.DefaultRequestHeaders.UserAgent.Count == 0
+            ? config.UserAgent
+            : null;
         if (config.EnableSearchCache)
             _cache = new SearchCache(config.SearchCacheTtlSeconds);
     }
@@ -98,8 +104,10 @@ public sealed class ModProviderCore
             {
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeoutCts.CancelAfter(TimeSpan.FromSeconds(_config.DownloadTimeoutSeconds));
-                response = await _http.GetAsync(
-                    mod.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
+                using var request = new HttpRequestMessage(HttpMethod.Get, mod.DownloadUrl);
+                ApplyUserAgent(request);
+                response = await _http.SendAsync(
+                    request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
                     .ConfigureAwait(false);
 
                 var status = (int)response.StatusCode;
@@ -183,6 +191,12 @@ public sealed class ModProviderCore
 
     // ── Retry ──────────────────────────────────────────────────
 
+    private void ApplyUserAgent(HttpRequestMessage request)
+    {
+        if (_requestUserAgent != null && request.Headers.UserAgent.Count == 0)
+            request.Headers.UserAgent.ParseAdd(_requestUserAgent);
+    }
+
     private async Task<HttpResponseMessage> SendWithRetryAsync(
         Func<HttpRequestMessage> requestFactory, int timeoutSeconds, CancellationToken ct)
     {
@@ -193,6 +207,7 @@ public sealed class ModProviderCore
             ct.ThrowIfCancellationRequested();
 
             using var request = requestFactory();
+            ApplyUserAgent(request);
             HttpResponseMessage? response = null;
 
             try

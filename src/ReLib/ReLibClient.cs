@@ -265,7 +265,7 @@ public sealed class ReLibClient : IDisposable
     /// <summary>Resolve an authentication session from configuration:
     /// <see cref="AuthConfig.Session"/> when one is set, otherwise
     /// <see cref="AuthConfig.Authenticator"/> — silent first, so a cached token is reused without
-    /// prompting, then interactive.
+    /// prompting; an expired token is refreshed without prompting; interactive is the last resort.
     ///
     /// <para>There is no implicit offline fallback, and this is the member to wire error handling
     /// around: when neither path yields a usable session the call throws rather than handing back

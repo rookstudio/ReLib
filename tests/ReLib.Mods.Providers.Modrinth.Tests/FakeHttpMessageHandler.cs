@@ -15,6 +15,9 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
         _responses[url.AbsolutePath] = (status, jsonBody);
     }
 
+    /// <summary>User-Agent observed on the most recent request.</summary>
+    public string? LastUserAgent { get; private set; }
+
     public void WhenPath(string pathSuffix, int status, string jsonBody)
     {
         _responses[pathSuffix] = (status, jsonBody);
@@ -23,6 +26,7 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        LastUserAgent = request.Headers.UserAgent.ToString();
         var path = request.RequestUri?.AbsolutePath ?? "";
 
         // Exact match first (path starts with /)

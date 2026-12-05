@@ -21,6 +21,22 @@ public class ModrinthProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task SearchAsync_DoesNotMutateSharedClientUserAgent()
+    {
+        var handler = new FakeHttpMessageHandler();
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.modrinth.com/v2/") };
+        using var provider = new ModrinthModProvider(
+            http, new ReLibModsConfig { UserAgent = "Launcher/9.9", EnableSearchCache = false });
+        handler.WhenPath($"{V2}/search", 200, """{"hits":[],"total_hits":0}""");
+
+        await provider.SearchAsync("jei");
+
+        http.DefaultRequestHeaders.UserAgent.Should().BeEmpty(
+            "the provider must not mutate a caller-owned HttpClient");
+        handler.LastUserAgent.Should().Contain("Launcher/9.9");
+    }
+
+    [Fact]
     public async Task SearchAsync_ShouldParseResults()
     {
         _handler.WhenPath($"{V2}/search", 200, """{"hits":[{"project_id":"abc","title":"JEI","description":"Recipe Viewer","author":"mezz","slug":"jei","downloads":5000}],"total_hits":1}""");

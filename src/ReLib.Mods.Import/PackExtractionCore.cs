@@ -133,7 +133,15 @@ public sealed class PackExtractionCore
     /// <paramref name="warnings"/>.</summary>
     public List<string> ExtractOverrides(
         string packPath, string instancePath, List<string>? warnings = null,
-        string overridesRoot = "overrides", CancellationToken ct = default)
+        CancellationToken ct = default)
+        => ExtractOverrides(packPath, instancePath, "overrides", warnings, ct);
+
+    /// <summary>Extract a custom overrides root (CurseForge manifests may name one other than
+    /// <c>overrides/</c>). Kept as a distinct overload so the historical three-argument method
+    /// keeps its binary signature.</summary>
+    public List<string> ExtractOverrides(
+        string packPath, string instancePath, string overridesRoot,
+        List<string>? warnings = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(overridesRoot);
         var root = overridesRoot.Trim().Trim('/');
@@ -221,6 +229,12 @@ public sealed class PackExtractionCore
                 continue;
             }
 
+            if (IsUnsafeEntry(entry))
+            {
+                throw new ModpackImportException(packPath,
+                    $"Archive entry '{entry.FullName}' is a symbolic link or special file.");
+            }
+
             if (entry.Length > MaxEntryBytes
                 || (entry.CompressedLength > 0
                     && entry.Length / entry.CompressedLength > MaxCompressionRatio))
@@ -269,6 +283,19 @@ public sealed class PackExtractionCore
         }
 
         return extracted;
+    }
+
+    /// <summary>Reject Unix symlinks/special files and Windows reparse points. Treating a
+    /// symlink as a regular file is not portable: on Unix the extracted entry becomes a normal
+    /// file, while an implementation that materialises it could redirect later writes outside
+    /// the instance. Pack import is a data operation, so fail closed.</summary>
+    private static bool IsUnsafeEntry(ZipArchiveEntry entry)
+    {
+        if ((entry.ExternalAttributes & 0x0400) != 0)
+            return true; // DOS reparse point
+
+        var unixMode = (entry.ExternalAttributes >> 16) & 0xFFFF;
+        return (unixMode & 0xF000) is 0xA000 or 0xB000 or 0xC000 or 0x1000 or 0x2000 or 0x6000;
     }
 
     // ── Naming and hashing ─────────────────────────────────────

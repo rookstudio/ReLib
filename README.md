@@ -46,8 +46,9 @@ samples/   ConsoleLauncher, the end-to-end composition example
 gate.sh    build + test (network tests excluded; they run in the scheduled workflow)
 ```
 
-The former `ReLib.Auth.*`, `ReLib.Meta.Sources`, `ReLib.Mods*` and `ReLib.Samples` repositories are
-archived. Their packages keep the same ids and namespaces; only the checkout moved here.
+The former `ReLib.Auth.*`, `ReLib.Meta.Sources`, `ReLib.Mods*` and `ReLib.Samples` repositories
+were folded into this one. Their packages keep the same ids and namespaces; only the checkout
+moved here.
 
 ## Features
 
@@ -148,7 +149,7 @@ Console.WriteLine($"Started: {result.Started}, ExitCode: {result.ExitCode}");
 
 - **Launcher pipeline** — `resolve → install → launch` is the reference flow.
   A complete working sample lives in
-  [ReLib.Samples.ConsoleLauncher](https://github.com/ReLauncherMC/ReLib.Samples).
+  [samples/ReLib.Samples.ConsoleLauncher](samples/ReLib.Samples.ConsoleLauncher).
 - **Launch tiers** — how Vanilla / LaunchWrapper / ModLauncher invocations are assembled.
 - **Extending** — add a new loader by contributing a metadata mapper, never by touching the
   executor (see the `ILaunchTierStrategy` seam).

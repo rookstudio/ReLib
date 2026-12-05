@@ -22,7 +22,7 @@ public class ReLibModsConfigTests
         var token = ReLibModsConfig.LibraryUserAgent;
 
         token.Should().StartWith("ReLib.Mods/");
-        token.Should().Contain("(+https://github.com/ReLauncherMC/ReLib.Mods)");
+        token.Should().Contain("(+https://github.com/rookstudio/ReLib)");
         // MinVer stamps "+<sha>" onto the informational version; a commit hash in a
         // request header is noise, and '+' before the contact route would read as part
         // of the version token.

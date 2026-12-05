@@ -4,10 +4,27 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
-  ci:
-    uses: ReLauncherMC/.github/.github/workflows/ci.yml@master
-    with:
-      slnx: ReLib.slnx
+  gate:
+    name: Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # The gate is the single authority on green: Release build plus every suite except the
+      # network-dependent Modrinth integration cases, which run in integration.yml.
+      - run: ./gate.sh

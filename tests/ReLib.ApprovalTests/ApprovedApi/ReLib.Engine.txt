@@ -1,4 +1,4 @@
-[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/rookstudio/ReLib.git")]
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/rookstudio/ReLib")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ReLib")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ReLib.Engine.Tests")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]

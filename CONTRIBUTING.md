@@ -3,14 +3,12 @@
 Thanks for wanting to help. ReLib is a **library**, not a launcher: everything here is judged by
 whether a launcher author can depend on it without surprises. That shapes most of the rules below.
 
-General org policy (conduct, PR etiquette, issue triage) lives in
-[ReLauncherMC/.github](https://github.com/ReLauncherMC/.github). This file covers what is specific
-to ReLib.
+This file covers what is specific to ReLib.
 
 ## Getting set up
 
 ```bash
-git clone https://github.com/ReLauncherMC/ReLib.git
+git clone https://github.com/rookstudio/ReLib.git
 cd ReLib
 dotnet build ReLib.slnx
 dotnet test
@@ -86,8 +84,8 @@ what breaks for callers — pre-1.0 we can still change things, but never silent
 | `tests/ReLib.TestKit` | Shared fakes and builders. Reach for these before writing a new fake. |
 
 Metadata sources (meta-launcher, Mojang piston-meta, loader APIs), the Microsoft and Ely.by
-authenticators, the mod/modpack packages, and the console sample each live in their own repository
-under [ReLauncherMC](https://github.com/ReLauncherMC).
+authenticators, the mod/modpack packages, and the console sample all live in this repository under
+`src/` and `samples/`.
 
 ## Adding loader support
 

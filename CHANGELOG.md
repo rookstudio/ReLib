@@ -10,6 +10,18 @@ Release notes are auto-generated from PRs and mirrored here.
 - Hardened archive extraction against path traversal and made Java extraction cancellation-aware.
 - Aligned native-library paths and ReLib.Content package versioning with the shared contract.
 - Added strict typed authentication failures for cache-only and refresh-only modes.
+- Folded the per-package repositories into this monorepo; package ids and namespaces are unchanged.
+- **Auth:** enforced strict Silent/Refresh/Interactive semantics, added the OAuth refresh-token
+  grant, deterministic device-code polling tests, and deterministic disposal of every HTTP
+  response.
+- **Mods:** explicit loader filtering now returns no artifact instead of falling back to an
+  incompatible version; local JAR installation is atomic and cancellation-safe.
+- **Modpack import:** removed CurseForge CDN URL guessing in favour of typed manual-resolution
+  failures; added hermetic CurseForge/Technic tests covering ZipSlip and cleanup.
+- **Providers:** documented secure CurseForge API-key configuration and official download URL
+  policy; added Modrinth public API approvals and SourceLink-ready package metadata.
+- **Sample:** documented the .NET 10 prerequisites, offline defaults, help and print-only smoke
+  path.
 
 ### Changed
 
@@ -24,8 +36,7 @@ Release notes are auto-generated from PRs and mirrored here.
 ### Added
 
 - OSS foundation: `LICENSE` (MIT), `README`, and `CONTRIBUTING` (build, test, API-freeze and
-  contribution-provenance rules). Conduct policy, security reporting and issue/PR templates come
-  from the org-level [`ReLauncherMC/.github`](https://github.com/ReLauncherMC/.github) defaults.
+  contribution-provenance rules).
 - CI (`build` + `test` + `format` gate) and tag-gated NuGet release workflow with GitHub Releases.
 - NuGet package metadata (readme, license expression, repository URL) on all packable projects.
 - Sample launcher: new `--source upstream` mode composes Mojang piston-meta with all upstream loader APIs (Fabric, Quilt, Forge, NeoForge, LiteLoader) for real-metadata testing, plus clean typed error reporting (`ComponentNotFound` / `MetaSource` / cancellation instead of raw stack traces).

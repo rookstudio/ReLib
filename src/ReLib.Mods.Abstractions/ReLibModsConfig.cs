@@ -12,7 +12,7 @@ public sealed record ReLibModsConfig
     /// require a descriptive User-Agent with a way to reach the author, and CurseForge's
     /// Core API expects the caller to identify itself; without a contact route a
     /// provider's only remedy for misbehaviour is a blanket block.</summary>
-    private const string LibraryProjectUrl = "https://github.com/ReLauncherMC/ReLib.Mods";
+    private const string LibraryProjectUrl = "https://github.com/rookstudio/ReLib";
 
     /// <summary>ReLib's own User-Agent product, version stamped from the assembly.
     /// The single authoritative place this library's HTTP identity is built.</summary>
@@ -22,7 +22,7 @@ public sealed record ReLibModsConfig
 
     /// <summary>User-Agent header value for all HTTP requests.
     /// <para>Defaults to this library's own identity — product, assembly version, and
-    /// project URL, e.g. <c>ReLib.Mods/0.2.0 (+https://github.com/ReLauncherMC/ReLib.Mods)</c>.</para>
+    /// project URL, e.g. <c>ReLib.Mods/0.2.0 (+https://github.com/rookstudio/ReLib)</c>.</para>
     /// <para>Set this to the consuming application's own product token (e.g.
     /// <c>"MyLauncher/3.1 (+https://example.invalid/mylauncher)"</c>) to identify the
     /// launcher to the provider. The supplied value is <b>prepended</b>, not substituted:

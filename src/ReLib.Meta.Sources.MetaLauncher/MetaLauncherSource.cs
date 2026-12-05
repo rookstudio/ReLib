@@ -51,17 +51,24 @@ public sealed class MetaLauncherSource : IMetaSource
         {
             var json = await _httpClient.GetStringAsync($"{_baseUrl}/index.json", ct).ConfigureAwait(false);
 
-            using var doc = JsonDocument.Parse(json);
-            var packages = doc.RootElement.GetProperty("packages");
-            var list = new List<string>(packages.GetArrayLength());
-            foreach (var package in packages.EnumerateArray())
+            try
             {
-                var uid = package.GetProperty("uid").GetString();
-                if (!string.IsNullOrEmpty(uid))
-                    list.Add(uid);
-            }
+                using var doc = JsonDocument.Parse(json);
+                var packages = doc.RootElement.GetProperty("packages");
+                var list = new List<string>(packages.GetArrayLength());
+                foreach (var package in packages.EnumerateArray())
+                {
+                    var uid = package.GetProperty("uid").GetString();
+                    if (!string.IsNullOrEmpty(uid))
+                        list.Add(uid);
+                }
 
-            uids = list.AsReadOnly();
+                uids = list.AsReadOnly();
+            }
+            catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                throw new MalformedResponseException("meta-launcher", ex.Message, ex);
+            }
             _globalUids = uids;
         }
 

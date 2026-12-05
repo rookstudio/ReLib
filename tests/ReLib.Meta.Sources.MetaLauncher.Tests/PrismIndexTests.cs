@@ -118,6 +118,16 @@ public class PrismIndexTests
     }
 
     [Fact]
+    public async Task GetIndex_MalformedGlobalIndex_ThrowsTypedParseFailure()
+    {
+        var source = new MetaLauncherSource(new MalformedClient());
+
+        var act = () => source.GetIndexAsync();
+
+        await act.Should().ThrowAsync<ReLib.Meta.Abstractions.Sourcing.MalformedResponseException>();
+    }
+
+    [Fact]
     public async Task GetIndex_FetchFailure_Propagates()
     {
         var failing = new ThrowingClient();
@@ -126,6 +136,12 @@ public class PrismIndexTests
         var act = () => source.GetIndexAsync();
 
         await act.Should().ThrowAsync<HttpRequestException>();
+    }
+
+    private sealed class MalformedClient : IMetaLauncherHttpClient
+    {
+        public Task<string> GetStringAsync(string url, CancellationToken ct = default)
+            => Task.FromResult("{\"packages\":");
     }
 
     private sealed class ThrowingClient : IMetaLauncherHttpClient

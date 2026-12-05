@@ -11,6 +11,44 @@ ReLib is built as a library, not a launcher: you keep full control of the UI, st
 and authentication while ReLib owns the hard parts (metadata resolution, file installation,
 Java runtime management, and process launching).
 
+## Packages
+
+ReLib is one repository with composable packages: reference the facade and only the modules you
+need. The implementation assemblies (`ReLib.Engine`, `ReLib.Meta.Resolution`) ship inside the
+`ReLib` package and are not separate NuGet identities.
+
+| Package | Purpose |
+|---|---|
+| `ReLib` | Facade, install pipeline, launch strategies, Java runtime management |
+| `ReLib.Meta.Abstractions` | Metadata models, sources, resolution contracts |
+| `ReLib.Engine.Abstractions` | Engine-side seams used by custom launchers |
+| `ReLib.Auth.Abstractions` | Session/credential contracts shared by auth providers |
+| `ReLib.Auth.Microsoft` | Microsoft/Xbox device-code authentication |
+| `ReLib.Auth.ElyBy` | Ely.by authentication |
+| `ReLib.Auth.Offline` | Offline authenticator for local play |
+| `ReLib.Meta.Sources.MetaLauncher` | Prism-compatible meta-launcher source |
+| `ReLib.Meta.Sources.Upstream` | Mojang piston-meta source |
+| `ReLib.Mods.Abstractions` | Mod-provider contracts and models |
+| `ReLib.Mods` | Mod manager, jar metadata and install helpers |
+| `ReLib.Mods.Providers.Modrinth` | Modrinth provider |
+| `ReLib.Mods.Providers.CurseForge` | CurseForge provider |
+| `ReLib.Mods.Import` | Modpack importers (mrpack, MultiMC, CurseForge, Technic) |
+| `ReLib.Content` | Content-addressed storage helpers |
+
+## Repository layout
+
+One source tree builds every package and the sample launcher:
+
+```text
+src/       ReLib facade, engine, metadata, auth and mod-provider packages
+tests/     unit, approval and conformance suites; Modrinth network tests carry Category=Integration
+samples/   ConsoleLauncher, the end-to-end composition example
+gate.sh    build + test (network tests excluded; they run in the scheduled workflow)
+```
+
+The former `ReLib.Auth.*`, `ReLib.Meta.Sources`, `ReLib.Mods*` and `ReLib.Samples` repositories are
+archived. Their packages keep the same ids and namespaces; only the checkout moved here.
+
 ## Features
 
 - **Metadata resolution** — resolves version + loader dependency graphs from pluggable sources

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageDescription>Microsoft OAuth device-code and refresh authentication for Minecraft Java Edition.</PackageDescription>
+    <PackageTags>minecraft;authentication;microsoft;oauth;relib</PackageTags>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>ReLib.Auth.Microsoft</AssemblyName>
+    <RootNamespace>ReLib.Auth.Microsoft</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ReLib.Auth.Abstractions/ReLib.Auth.Abstractions.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+  </ItemGroup>
+</Project>

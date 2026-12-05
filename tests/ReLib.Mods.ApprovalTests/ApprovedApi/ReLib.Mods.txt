@@ -1,0 +1,36 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ReLib.Mods.Tests")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib.Mods.Metadata
+{
+    public sealed class JarMetadata : System.IEquatable<ReLib.Mods.Metadata.JarMetadata>
+    {
+        public JarMetadata(string Name, string? Version, string? Description, System.Collections.Generic.IReadOnlyList<string>? Authors) { }
+        public System.Collections.Generic.IReadOnlyList<string>? Authors { get; init; }
+        public string? Description { get; init; }
+        public string Name { get; init; }
+        public string? Version { get; init; }
+    }
+    public static class JarMetadataReader
+    {
+        public static System.Threading.Tasks.Task<ReLib.Mods.Metadata.JarMetadata?> ReadAsync(string jarPath, System.Threading.CancellationToken ct = default) { }
+    }
+}
+namespace ReLib.Mods
+{
+    public sealed class ModManager : ReLib.Mods.Abstractions.Providers.IModManager, System.IDisposable
+    {
+        public ModManager(System.Collections.Generic.IEnumerable<ReLib.Mods.Abstractions.Providers.IModProvider> providers, System.Net.Http.HttpClient? http = null, ReLib.Mods.Abstractions.ReLibModsConfig? config = null, Microsoft.Extensions.Logging.ILogger<ReLib.Mods.ModManager>? logger = null) { }
+        public ModManager(System.Net.Http.HttpClient http, ReLib.Mods.Abstractions.ReLibModsConfig? config = null, bool ownsClient = false, Microsoft.Extensions.Logging.ILogger<ReLib.Mods.ModManager>? logger = null) { }
+        public System.Threading.Tasks.Task<bool?> CheckForUpdateAsync(ReLib.Mods.Abstractions.Models.Mod mod, ReLib.Mods.Abstractions.Providers.IModProvider provider, System.Threading.CancellationToken ct = default) { }
+        public void Dispose() { }
+        public System.Threading.Tasks.Task<ReLib.Mods.Abstractions.Models.Mod?> GetModAsync(string modId, string modsDir, string? manifestPath = null, System.Threading.CancellationToken ct = default) { }
+        public ReLib.Mods.Abstractions.Providers.IModProvider? GetProvider(ReLib.Mods.Abstractions.Models.ModSource source) { }
+        public System.Threading.Tasks.Task<ReLib.Mods.Abstractions.Models.Mod> InstallModAsync(ReLib.Mods.Abstractions.Providers.IModProvider provider, string projectId, string? fileId, string mcVersion, string? loader, string modsDir, System.IProgress<double>? progress = null, string? manifestPath = null, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Mods.Abstractions.Models.Mod> InstallModFromFileAsync(string filePath, string modsDir, string? manifestPath = null, ReLib.Mods.Abstractions.Models.ModSource? source = default, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Mods.Abstractions.Models.Mod>> ListModsAsync(string modsDir, string? manifestPath = null, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<bool> RemoveModAsync(string modId, string modsDir, string? manifestPath = null, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<bool> RemoveModByFileAsync(string fileName, string modsDir, string? manifestPath = null, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<bool> SetModEnabledAsync(string modId, bool enabled, string modsDir, string? manifestPath = null, System.Threading.CancellationToken ct = default) { }
+    }
+}

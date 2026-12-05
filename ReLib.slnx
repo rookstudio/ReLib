@@ -1,23 +1,51 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/ReLib/ReLib.csproj" />
-    <Project Path="src/ReLib.Engine.Abstractions/ReLib.Engine.Abstractions.csproj" />
-    <Project Path="src/ReLib.Engine/ReLib.Engine.csproj" />
-    <Project Path="src/ReLib.Meta.Abstractions/ReLib.Meta.Abstractions.csproj" />
-    <Project Path="src/ReLib.Meta.Resolution/ReLib.Meta.Resolution.csproj" />
     <Project Path="src/ReLib.Auth.Abstractions/ReLib.Auth.Abstractions.csproj" />
+    <Project Path="src/ReLib.Auth.ElyBy/ReLib.Auth.ElyBy.csproj" />
+    <Project Path="src/ReLib.Auth.Microsoft/ReLib.Auth.Microsoft.csproj" />
     <Project Path="src/ReLib.Auth.Offline/ReLib.Auth.Offline.csproj" />
     <Project Path="src/ReLib.Content/ReLib.Content.csproj" />
+    <Project Path="src/ReLib.Engine/ReLib.Engine.csproj" />
+    <Project Path="src/ReLib.Engine.Abstractions/ReLib.Engine.Abstractions.csproj" />
+    <Project Path="src/ReLib.Meta.Abstractions/ReLib.Meta.Abstractions.csproj" />
+    <Project Path="src/ReLib.Meta.Resolution/ReLib.Meta.Resolution.csproj" />
+    <Project Path="src/ReLib.Meta.Sources.MetaLauncher/ReLib.Meta.Sources.MetaLauncher.csproj" />
+    <Project Path="src/ReLib.Meta.Sources.Upstream/ReLib.Meta.Sources.Upstream.csproj" />
+    <Project Path="src/ReLib.Mods/ReLib.Mods.csproj" />
+    <Project Path="src/ReLib.Mods.Abstractions/ReLib.Mods.Abstractions.csproj" />
+    <Project Path="src/ReLib.Mods.Import/ReLib.Mods.Import.csproj" />
+    <Project Path="src/ReLib.Mods.Providers.CurseForge/ReLib.Mods.Providers.CurseForge.csproj" />
+    <Project Path="src/ReLib.Mods.Providers.Modrinth/ReLib.Mods.Providers.Modrinth.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ReLib.ApprovalTests/ReLib.ApprovalTests.csproj" />
-    <Project Path="tests/ReLib.Tests/ReLib.Tests.csproj" />
-    <Project Path="tests/ReLib.TestKit/ReLib.TestKit.csproj" />
     <Project Path="tests/ReLib.Auth.Abstractions.Tests/ReLib.Auth.Abstractions.Tests.csproj" />
+    <Project Path="tests/ReLib.Auth.ElyBy.ApprovalTests/ReLib.Auth.ElyBy.ApprovalTests.csproj" />
+    <Project Path="tests/ReLib.Auth.ElyBy.Tests/ReLib.Auth.ElyBy.Tests.csproj" />
+    <Project Path="tests/ReLib.Auth.Microsoft.ApprovalTests/ReLib.Auth.Microsoft.ApprovalTests.csproj" />
+    <Project Path="tests/ReLib.Auth.Microsoft.Tests/ReLib.Auth.Microsoft.Tests.csproj" />
     <Project Path="tests/ReLib.Auth.Offline.Tests/ReLib.Auth.Offline.Tests.csproj" />
+    <Project Path="tests/ReLib.Content.Tests/ReLib.Content.Tests.csproj" />
     <Project Path="tests/ReLib.Engine.Tests/ReLib.Engine.Tests.csproj" />
     <Project Path="tests/ReLib.Meta.Abstractions.Tests/ReLib.Meta.Abstractions.Tests.csproj" />
     <Project Path="tests/ReLib.Meta.Resolution.Tests/ReLib.Meta.Resolution.Tests.csproj" />
-    <Project Path="tests/ReLib.Content.Tests/ReLib.Content.Tests.csproj" />
+    <Project Path="tests/ReLib.Meta.Sources.ApprovalTests/ReLib.Meta.Sources.ApprovalTests.csproj" />
+    <Project Path="tests/ReLib.Meta.Sources.MetaLauncher.Tests/ReLib.Meta.Sources.MetaLauncher.Tests.csproj" />
+    <Project Path="tests/ReLib.Meta.Sources.Upstream.Tests/ReLib.Meta.Sources.Upstream.Tests.csproj" />
+    <Project Path="tests/ReLib.Mods.Abstractions.Tests/ReLib.Mods.Abstractions.Tests.csproj" />
+    <Project Path="tests/ReLib.Mods.ApprovalTests/ReLib.Mods.ApprovalTests.csproj" />
+    <Project Path="tests/ReLib.Mods.Import.ApprovalTests/ReLib.Mods.Import.ApprovalTests.csproj" />
+    <Project Path="tests/ReLib.Mods.Import.Tests/ReLib.Mods.Import.Tests.csproj" />
+    <Project Path="tests/ReLib.Mods.Providers.CurseForge.ApprovalTests/ReLib.Mods.Providers.CurseForge.ApprovalTests.csproj" />
+    <Project Path="tests/ReLib.Mods.Providers.CurseForge.Tests/ReLib.Mods.Providers.CurseForge.Tests.csproj" />
+    <Project Path="tests/ReLib.Mods.Providers.Modrinth.ApprovalTests/ReLib.Mods.Providers.Modrinth.ApprovalTests.csproj" />
+    <Project Path="tests/ReLib.Mods.Providers.Modrinth.Tests/ReLib.Mods.Providers.Modrinth.Tests.csproj" />
+    <Project Path="tests/ReLib.Mods.Tests/ReLib.Mods.Tests.csproj" />
+    <Project Path="tests/ReLib.TestKit/ReLib.TestKit.csproj" />
+    <Project Path="tests/ReLib.Tests/ReLib.Tests.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/ReLib.Samples.ConsoleLauncher/ReLib.Samples.ConsoleLauncher.csproj" />
   </Folder>
 </Solution>

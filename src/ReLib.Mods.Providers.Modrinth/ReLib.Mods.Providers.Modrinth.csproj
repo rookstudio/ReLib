@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageDescription>Modrinth API provider for ReLib mod search, metadata, and downloads.</PackageDescription>
+    <PackageTags>minecraft;mods;modrinth;relib</PackageTags>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>ReLib.Mods.Providers.Modrinth</AssemblyName>
+    <RootNamespace>ReLib.Mods.Providers.Modrinth</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ReLib.Mods.Abstractions/ReLib.Mods.Abstractions.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+  </ItemGroup>
+</Project>

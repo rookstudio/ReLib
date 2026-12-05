@@ -1,0 +1,23 @@
+# ---------------------------------------------------------------------------
+# Sample-only relaxations
+#
+# The repository root .editorconfig is the shared ReLib analyzer policy, copied
+# byte-identical into every ReLib repository. It is written for shipped
+# libraries; two of its rules are wrong for a console sample, and this file
+# turns off exactly those two, here, with reasons. Everything else still
+# applies — the sample builds under the same policy as the libraries.
+# ---------------------------------------------------------------------------
+
+[*.cs]
+
+# CA1849 (do not synchronously block in an async method): every hit in this
+# project is Console.WriteLine on stdout/stderr. `await Console.Out
+# .WriteLineAsync(...)` is not how console output is written, and this sample's
+# job is to be copied — obscuring the launch pipeline with 21 awaited writes
+# would teach the wrong thing to save nothing.
+dotnet_diagnostic.CA1849.severity = none
+
+# CA2007 (call ConfigureAwait): a console app installs no SynchronizationContext,
+# so there is no continuation to marshal and nothing to deadlock. The rule is on
+# for every library in the line, where it does matter.
+dotnet_diagnostic.CA2007.severity = none

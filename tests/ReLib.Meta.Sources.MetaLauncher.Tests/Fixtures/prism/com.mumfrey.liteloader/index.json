@@ -1,0 +1,46 @@
+{
+  "formatVersion": 1,
+  "name": "LiteLoader",
+  "uid": "com.mumfrey.liteloader",
+  "versions": [
+    {
+      "recommended": true,
+      "releaseTime": "2014-10-27T00:09:13+00:00",
+      "requires": [
+        {
+          "equals": "1.7.10",
+          "uid": "net.minecraft"
+        }
+      ],
+      "sha256": "acd5a7db0f102ed501ad71dda889f54f0f379f71e47d062a0ec5d92c708998cd",
+      "type": "release",
+      "version": "1.7.10_04"
+    },
+    {
+      "recommended": true,
+      "releaseTime": "2016-11-18T12:52:50+00:00",
+      "requires": [
+        {
+          "equals": "1.10.2",
+          "uid": "net.minecraft"
+        }
+      ],
+      "sha256": "42cefc1ec4927ab2da2331b1a80cc1474f417e8ed115266a0964c028873ce7a0",
+      "type": "release",
+      "version": "1.10.2"
+    },
+    {
+      "recommended": false,
+      "releaseTime": "2017-11-28T14:44:31+00:00",
+      "requires": [
+        {
+          "equals": "1.12.2",
+          "uid": "net.minecraft"
+        }
+      ],
+      "sha256": "51f8d723dbf14f9aa711d87936b2b8c9fd2a1749b74fe3e8df0e234744e42821",
+      "type": "snapshot",
+      "version": "1.12.2-SNAPSHOT"
+    }
+  ]
+}

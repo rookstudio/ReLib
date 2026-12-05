@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>ReLib.Samples.ConsoleLauncher</AssemblyName>
+    <RootNamespace>ReLib.Samples.ConsoleLauncher</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ReLib.Meta.Sources.MetaLauncher/ReLib.Meta.Sources.MetaLauncher.csproj" />
+    <ProjectReference Include="../../src/ReLib.Meta.Sources.Upstream/ReLib.Meta.Sources.Upstream.csproj" />
+    <ProjectReference Include="../../src/ReLib.Auth.Microsoft/ReLib.Auth.Microsoft.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ReLib/ReLib.csproj" />
+  </ItemGroup>
+</Project>

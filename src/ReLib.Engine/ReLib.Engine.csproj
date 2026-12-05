@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <IsPackable>false</IsPackable>
     <PackageDescription>ReLib launcher engine implementation for installation, Java runtime selection, and process launch.</PackageDescription>
     <PackageTags>minecraft;launcher;relib;engine</PackageTags>
     <TargetFramework>net10.0</TargetFramework>

@@ -1,0 +1,18 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ReLib.Mods.Providers.Modrinth.Tests")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib.Mods.Providers.Modrinth
+{
+    public sealed class ModrinthModProvider : ReLib.Mods.Abstractions.Providers.IModProvider, System.IDisposable
+    {
+        public ModrinthModProvider(System.Net.Http.HttpClient http, ReLib.Mods.Abstractions.ReLibModsConfig? config = null, bool ownsClient = false) { }
+        public ReLib.Mods.Abstractions.Models.ModSource Source { get; }
+        public System.Threading.Tasks.Task<bool?> CheckForUpdateAsync(ReLib.Mods.Abstractions.Models.Mod mod, System.Threading.CancellationToken ct = default) { }
+        public void Dispose() { }
+        public System.Threading.Tasks.Task<ReLib.Mods.Abstractions.Models.Mod?> GetFileAsync(string projectId, string fileId, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Mods.Abstractions.Models.Mod?> GetLatestVersionAsync(string projectId, string mcVersion, string? loader, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Mods.Abstractions.Models.ModVersionCandidate>> GetVersionsAsync(string projectId, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.IO.Stream> OpenDownloadStreamAsync(ReLib.Mods.Abstractions.Models.Mod mod, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Mods.Abstractions.Models.ModSearchResult>> SearchAsync(string query, int limit = 20, int offset = 0, string? mcVersion = null, string? loader = null, System.Threading.CancellationToken ct = default) { }
+    }
+}

@@ -1,0 +1,37 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ReLib.Mods.Providers.CurseForge.Tests")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib.Mods.Providers.CurseForge
+{
+    [System.Flags]
+    public enum CurseForgeDistributionBlockReason
+    {
+        None = 0,
+        AuthorOptedOut = 1,
+        NoDownloadUrl = 2,
+    }
+    public sealed class CurseForgeDistributionBlockedException : ReLib.Mods.Abstractions.ModsException
+    {
+        public const string Code = "DISTRIBUTION_BLOCKED";
+        public CurseForgeDistributionBlockedException(ReLib.Mods.Providers.CurseForge.CurseForgeDistributionBlockReason reason, string projectId, string? modName = null, string? modWebsiteUrl = null, string? fileId = null, string? fileName = null) { }
+        public string? FileId { get; }
+        public string? FileName { get; }
+        public string? ModName { get; }
+        public string? ModWebsiteUrl { get; }
+        public string ProjectId { get; }
+        public ReLib.Mods.Providers.CurseForge.CurseForgeDistributionBlockReason Reason { get; }
+    }
+    public sealed class CurseForgeModProvider : ReLib.Mods.Abstractions.Providers.IModProvider, System.IDisposable
+    {
+        public CurseForgeModProvider(string apiKey, ReLib.Mods.Abstractions.ReLibModsConfig? config = null) { }
+        public CurseForgeModProvider(System.Net.Http.HttpClient http, ReLib.Mods.Abstractions.ReLibModsConfig? config = null, bool ownsClient = false) { }
+        public ReLib.Mods.Abstractions.Models.ModSource Source { get; }
+        public System.Threading.Tasks.Task<bool?> CheckForUpdateAsync(ReLib.Mods.Abstractions.Models.Mod mod, System.Threading.CancellationToken ct = default) { }
+        public void Dispose() { }
+        public System.Threading.Tasks.Task<ReLib.Mods.Abstractions.Models.Mod?> GetFileAsync(string projectId, string fileId, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Mods.Abstractions.Models.Mod?> GetLatestVersionAsync(string projectId, string mcVersion, string? loader, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Mods.Abstractions.Models.ModVersionCandidate>> GetVersionsAsync(string projectId, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.IO.Stream> OpenDownloadStreamAsync(ReLib.Mods.Abstractions.Models.Mod mod, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Mods.Abstractions.Models.ModSearchResult>> SearchAsync(string query, int limit = 20, int offset = 0, string? mcVersion = null, string? loader = null, System.Threading.CancellationToken ct = default) { }
+    }
+}

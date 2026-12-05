@@ -1,0 +1,36 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ReLib.Meta.Sources.MetaLauncher.Tests")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib.Meta.Sources.MetaLauncher.Client
+{
+    public interface IMetaLauncherHttpClient
+    {
+        System.Threading.Tasks.Task<string> GetStringAsync(string url, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<long?> TryGetContentLengthAsync(string url, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<string?> TryGetStringAsync(string url, System.Threading.CancellationToken ct = default);
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Sha1",
+                "Size"})]
+        System.Threading.Tasks.Task<System.ValueTuple<string, long>?> TryHashContentAsync(string url, System.Threading.CancellationToken ct = default);
+    }
+    public sealed class MetaLauncherHttpClient : ReLib.Meta.Sources.MetaLauncher.Client.IMetaLauncherHttpClient
+    {
+        public MetaLauncherHttpClient(System.Net.Http.HttpClient http) { }
+        public System.Threading.Tasks.Task<string> GetStringAsync(string url, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<long?> TryGetContentLengthAsync(string url, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<string?> TryGetStringAsync(string url, System.Threading.CancellationToken ct = default) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Sha1",
+                "Size"})]
+        public System.Threading.Tasks.Task<System.ValueTuple<string, long>?> TryHashContentAsync(string url, System.Threading.CancellationToken ct = default) { }
+    }
+}
+namespace ReLib.Meta.Sources.MetaLauncher
+{
+    public sealed class MetaLauncherSource : ReLib.Meta.Abstractions.Sourcing.IMetaSource
+    {
+        public MetaLauncherSource(ReLib.Meta.Sources.MetaLauncher.Client.IMetaLauncherHttpClient httpClient, string? baseUrl = null) { }
+        public System.Threading.Tasks.Task<ReLib.Meta.Abstractions.Components.MetaComponent?> GetComponentAsync(string uid, string version, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Sourcing.MetaComponentRef>> GetIndexAsync(System.Threading.CancellationToken ct = default) { }
+    }
+}

@@ -1,0 +1,310 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ReLib.Meta.Sources.Upstream.Tests")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib.Meta.Sources.Upstream.LiteLoader.Client
+{
+    public interface ILiteLoaderClient
+    {
+        System.Threading.Tasks.Task<string> GetManifestAsync(System.Threading.CancellationToken ct = default);
+    }
+    public sealed class LiteLoaderClient : ReLib.Meta.Sources.Upstream.LiteLoader.Client.ILiteLoaderClient
+    {
+        public LiteLoaderClient(System.Net.Http.HttpClient http, string? manifestUrl = null) { }
+        public System.Threading.Tasks.Task<string> GetManifestAsync(System.Threading.CancellationToken ct = default) { }
+    }
+}
+namespace ReLib.Meta.Sources.Upstream.LiteLoader.Json
+{
+    public sealed class LiteLoaderBuildJson : System.IEquatable<ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderBuildJson>
+    {
+        public LiteLoaderBuildJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("build")]
+        public string? Build { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("file")]
+        public string? File { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("libraries")]
+        public System.Collections.Generic.List<ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderLibraryJson>? Libraries { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("md5")]
+        public string? Md5 { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("stream")]
+        public string? Stream { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("timestamp")]
+        public string? Timestamp { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("tweakClass")]
+        public string? TweakClass { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("version")]
+        public string? Version { get; init; }
+    }
+    public sealed class LiteLoaderLibraryJson : System.IEquatable<ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderLibraryJson>
+    {
+        public LiteLoaderLibraryJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string? Name { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("url")]
+        public string? Url { get; init; }
+    }
+    public sealed class LiteLoaderManifestJson : System.IEquatable<ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderManifestJson>
+    {
+        public LiteLoaderManifestJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("versions")]
+        public System.Collections.Generic.Dictionary<string, ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderMcVersionJson>? Versions { get; init; }
+    }
+    public sealed class LiteLoaderMcVersionJson : System.IEquatable<ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderMcVersionJson>
+    {
+        public LiteLoaderMcVersionJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("artefacts")]
+        public ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderStreamJson? Artefacts { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("snapshots")]
+        public ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderStreamJson? Snapshots { get; init; }
+    }
+    public sealed class LiteLoaderStreamConverter : System.Text.Json.Serialization.JsonConverter<ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderStreamJson>
+    {
+        public LiteLoaderStreamConverter() { }
+        public override ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderStreamJson Read(ref System.Text.Json.Utf8JsonReader reader, System.Type typeToConvert, System.Text.Json.JsonSerializerOptions options) { }
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderStreamJson value, System.Text.Json.JsonSerializerOptions options) { }
+    }
+    [System.Text.Json.Serialization.JsonConverter(typeof(ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderStreamConverter))]
+    public sealed class LiteLoaderStreamJson : System.IEquatable<ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderStreamJson>
+    {
+        public LiteLoaderStreamJson() { }
+        public System.Collections.Generic.Dictionary<string, System.Collections.Generic.Dictionary<string, ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderBuildJson>>? Artifacts { get; init; }
+        public System.Collections.Generic.List<ReLib.Meta.Sources.Upstream.LiteLoader.Json.LiteLoaderLibraryJson>? Libraries { get; init; }
+    }
+}
+namespace ReLib.Meta.Sources.Upstream.LiteLoader
+{
+    public sealed class LiteLoaderMetaSource : ReLib.Meta.Abstractions.Sourcing.IMetaSource
+    {
+        public LiteLoaderMetaSource(ReLib.Meta.Sources.Upstream.LiteLoader.Client.ILiteLoaderClient client) { }
+        public System.Threading.Tasks.Task<ReLib.Meta.Abstractions.Components.MetaComponent?> GetComponentAsync(string uid, string version, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Sourcing.MetaComponentRef>> GetIndexAsync(System.Threading.CancellationToken ct = default) { }
+    }
+}
+namespace ReLib.Meta.Sources.Upstream.Loader
+{
+    public sealed class LoaderData : System.IEquatable<ReLib.Meta.Sources.Upstream.Loader.LoaderData>
+    {
+        public LoaderData() { }
+        public System.Func<string, string>? DisplayVersion { get; init; }
+        public string? GameVersionsUrl { get; init; }
+        public System.Func<string, string>? InstallerJarUrl { get; init; }
+        public bool IsMavenShape { get; }
+        public ReLib.Meta.Abstractions.Components.ComponentKind Kind { get; init; }
+        public string? LoadersUrlFormat { get; init; }
+        public string? MavenMetadataUrl { get; init; }
+        public required string NameFormat { get; init; }
+        public int Order { get; init; }
+        public string? ProfileIdPrefix { get; init; }
+        public string? ProfileUrlFormat { get; init; }
+        public ReLib.Meta.Sources.Upstream.Loader.RecommendedRule Recommended { get; init; }
+        public required string Uid { get; init; }
+        public static ReLib.Meta.Sources.Upstream.Loader.LoaderData Fabric(string host = "https://meta.fabricmc.net") { }
+        public static ReLib.Meta.Sources.Upstream.Loader.LoaderData Forge(string host = "https://maven.minecraftforge.net") { }
+        public static ReLib.Meta.Sources.Upstream.Loader.LoaderData NeoForge(string host = "https://maven.neoforged.net/releases") { }
+        public static ReLib.Meta.Sources.Upstream.Loader.LoaderData Quilt(string host = "https://meta.quiltmc.org") { }
+    }
+    public enum RecommendedRule
+    {
+        StableOnly = 0,
+        StableAndNonPre = 1,
+    }
+    public sealed class UpstreamLoaderSource : ReLib.Meta.Abstractions.Sourcing.IMetaSource
+    {
+        public UpstreamLoaderSource(ReLib.Meta.Sources.Upstream.Loader.LoaderData data, System.Net.Http.HttpClient http) { }
+        public System.Threading.Tasks.Task<ReLib.Meta.Abstractions.Components.MetaComponent?> GetComponentAsync(string uid, string version, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Sourcing.MetaComponentRef>> GetIndexAsync(System.Threading.CancellationToken ct = default) { }
+    }
+}
+namespace ReLib.Meta.Sources.Upstream.Mojang.Client
+{
+    public interface IPistonMetaClient
+    {
+        System.Threading.Tasks.Task<string> GetManifestAsync(System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<string> GetVersionAsync(string url, System.Threading.CancellationToken ct = default);
+    }
+    public sealed class PistonMetaClient : ReLib.Meta.Sources.Upstream.Mojang.Client.IPistonMetaClient
+    {
+        public PistonMetaClient(System.Net.Http.HttpClient http) { }
+        public System.Threading.Tasks.Task<string> GetManifestAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<string> GetVersionAsync(string url, System.Threading.CancellationToken ct = default) { }
+    }
+}
+namespace ReLib.Meta.Sources.Upstream.Mojang.Json
+{
+    [System.Text.Json.Serialization.JsonConverter(typeof(ReLib.Meta.Sources.Upstream.Mojang.Json.PistonArgumentConverter))]
+    public sealed class PistonArgumentJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonArgumentJson>
+    {
+        public PistonArgumentJson() { }
+        public System.Collections.Generic.List<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonRuleJson>? Rules { get; init; }
+        public System.Collections.Generic.List<string>? Value { get; init; }
+    }
+    public sealed class PistonArgumentsJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonArgumentsJson>
+    {
+        public PistonArgumentsJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("game")]
+        public System.Collections.Generic.List<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonArgumentJson>? Game { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("jvm")]
+        public System.Collections.Generic.List<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonArgumentJson>? Jvm { get; init; }
+    }
+    public sealed class PistonArtifactJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonArtifactJson>
+    {
+        public PistonArtifactJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("path")]
+        public string? Path { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("sha1")]
+        public string? Sha1 { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("size")]
+        public long? Size { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("url")]
+        public string? Url { get; init; }
+    }
+    public sealed class PistonAssetIndexJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonAssetIndexJson>
+    {
+        public PistonAssetIndexJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("id")]
+        public string? Id { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("sha1")]
+        public string? Sha1 { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("size")]
+        public long? Size { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("totalSize")]
+        public long? TotalSize { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("url")]
+        public string? Url { get; init; }
+    }
+    public sealed class PistonDownloadsJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonDownloadsJson>
+    {
+        public PistonDownloadsJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("client")]
+        public ReLib.Meta.Sources.Upstream.Mojang.Json.PistonArtifactJson? Client { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("client_mappings")]
+        public ReLib.Meta.Sources.Upstream.Mojang.Json.PistonArtifactJson? ClientMappings { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("server")]
+        public ReLib.Meta.Sources.Upstream.Mojang.Json.PistonArtifactJson? Server { get; init; }
+    }
+    public sealed class PistonExtractJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonExtractJson>
+    {
+        public PistonExtractJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("exclude")]
+        public System.Collections.Generic.List<string>? Exclude { get; init; }
+    }
+    public sealed class PistonJavaVersionJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonJavaVersionJson>
+    {
+        public PistonJavaVersionJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("component")]
+        public string? Component { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("majorVersion")]
+        public int MajorVersion { get; init; }
+    }
+    public sealed class PistonLatestJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonLatestJson>
+    {
+        public PistonLatestJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("release")]
+        public string? Release { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("snapshot")]
+        public string? Snapshot { get; init; }
+    }
+    public sealed class PistonLibraryDownloadsJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonLibraryDownloadsJson>
+    {
+        public PistonLibraryDownloadsJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("artifact")]
+        public ReLib.Meta.Sources.Upstream.Mojang.Json.PistonArtifactJson? Artifact { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("classifiers")]
+        public System.Collections.Generic.Dictionary<string, ReLib.Meta.Sources.Upstream.Mojang.Json.PistonArtifactJson>? Classifiers { get; init; }
+    }
+    public sealed class PistonLibraryJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonLibraryJson>
+    {
+        public PistonLibraryJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("downloads")]
+        public ReLib.Meta.Sources.Upstream.Mojang.Json.PistonLibraryDownloadsJson? Downloads { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("extract")]
+        public ReLib.Meta.Sources.Upstream.Mojang.Json.PistonExtractJson? Extract { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string? Name { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("natives")]
+        public System.Collections.Generic.Dictionary<string, string>? Natives { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("rules")]
+        public System.Collections.Generic.List<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonRuleJson>? Rules { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("url")]
+        public string? Url { get; init; }
+    }
+    public sealed class PistonManifestJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonManifestJson>
+    {
+        public PistonManifestJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("latest")]
+        public ReLib.Meta.Sources.Upstream.Mojang.Json.PistonLatestJson? Latest { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("versions")]
+        public System.Collections.Generic.List<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonVersionEntryJson>? Versions { get; init; }
+    }
+    public sealed class PistonOsJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonOsJson>
+    {
+        public PistonOsJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("arch")]
+        public string? Arch { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string? Name { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("version")]
+        public string? Version { get; init; }
+    }
+    public sealed class PistonRuleJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonRuleJson>
+    {
+        public PistonRuleJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("action")]
+        public string? Action { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("features")]
+        public System.Collections.Generic.Dictionary<string, bool>? Features { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("os")]
+        public ReLib.Meta.Sources.Upstream.Mojang.Json.PistonOsJson? Os { get; init; }
+    }
+    public sealed class PistonVersionEntryJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonVersionEntryJson>
+    {
+        public PistonVersionEntryJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("id")]
+        public string? Id { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("releaseTime")]
+        public string? ReleaseTime { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("time")]
+        public string? Time { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("type")]
+        public string? Type { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("url")]
+        public string? Url { get; init; }
+    }
+    public sealed class PistonVersionJson : System.IEquatable<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonVersionJson>
+    {
+        public PistonVersionJson() { }
+        [System.Text.Json.Serialization.JsonPropertyName("arguments")]
+        public ReLib.Meta.Sources.Upstream.Mojang.Json.PistonArgumentsJson? Arguments { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("assetIndex")]
+        public ReLib.Meta.Sources.Upstream.Mojang.Json.PistonAssetIndexJson? AssetIndex { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("downloads")]
+        public ReLib.Meta.Sources.Upstream.Mojang.Json.PistonDownloadsJson? Downloads { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("id")]
+        public string? Id { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("inheritsFrom")]
+        public string? InheritsFrom { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("javaVersion")]
+        public ReLib.Meta.Sources.Upstream.Mojang.Json.PistonJavaVersionJson? JavaVersion { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("libraries")]
+        public System.Collections.Generic.List<ReLib.Meta.Sources.Upstream.Mojang.Json.PistonLibraryJson>? Libraries { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("mainClass")]
+        public string? MainClass { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("minecraftArguments")]
+        public string? MinecraftArguments { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("releaseTime")]
+        public string? ReleaseTime { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("time")]
+        public string? Time { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("type")]
+        public string? Type { get; init; }
+    }
+}
+namespace ReLib.Meta.Sources.Upstream.Mojang
+{
+    public sealed class MojangUpstreamSource : ReLib.Meta.Abstractions.Sourcing.IMetaSource
+    {
+        public MojangUpstreamSource(ReLib.Meta.Sources.Upstream.Mojang.Client.IPistonMetaClient client) { }
+        public System.Threading.Tasks.Task<ReLib.Meta.Abstractions.Components.MetaComponent?> GetComponentAsync(string uid, string version, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Sourcing.MetaComponentRef>> GetIndexAsync(System.Threading.CancellationToken ct = default) { }
+    }
+}

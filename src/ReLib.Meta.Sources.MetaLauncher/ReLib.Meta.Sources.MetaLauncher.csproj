@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageDescription>Meta-launcher metadata source and mapping implementation for ReLib.</PackageDescription>
+    <PackageTags>minecraft;metadata;meta-launcher;relib</PackageTags>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>ReLib.Meta.Sources.MetaLauncher</AssemblyName>
+    <RootNamespace>ReLib.Meta.Sources.MetaLauncher</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ReLib.Meta.Abstractions/ReLib.Meta.Abstractions.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+  </ItemGroup>
+</Project>

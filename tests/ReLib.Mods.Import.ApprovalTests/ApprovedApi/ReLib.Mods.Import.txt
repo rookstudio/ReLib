@@ -1,0 +1,144 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ReLib.Mods.Import.Tests")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib.Mods.Import
+{
+    public enum CurseForgeImportBlockReason
+    {
+        ApiKeyRequired = 0,
+        NoDownloadUrl = 1,
+    }
+    public sealed class CurseForgeImportBlockedException : ReLib.Mods.Abstractions.ModsException
+    {
+        public const string Code = "CURSEFORGE_MANUAL_DOWNLOAD_REQUIRED";
+        public CurseForgeImportBlockedException(string packPath, int projectId, int fileId, ReLib.Mods.Import.CurseForgeImportBlockReason reason, string? fileName = null) { }
+        public int FileId { get; }
+        public string? FileName { get; }
+        public string PackPath { get; }
+        public int ProjectId { get; }
+        public ReLib.Mods.Import.CurseForgeImportBlockReason Reason { get; }
+    }
+    public sealed class PackExtractionCore
+    {
+        public PackExtractionCore(System.Net.Http.HttpClient http, int maxRetries = 3) { }
+        public System.Threading.Tasks.Task DownloadFileAsync(string url, string targetPath, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task DownloadWithMirrorsAsync(System.Collections.Generic.IReadOnlyList<string> urls, string targetPath, System.Threading.CancellationToken ct = default) { }
+        public System.Collections.Generic.List<string> ExtractOverrides(string packPath, string instancePath, System.Collections.Generic.List<string>? warnings = null, System.Threading.CancellationToken ct = default) { }
+        public System.Collections.Generic.List<string> ExtractRootContent(string packPath, string instanceDir, System.Collections.Generic.IReadOnlyCollection<string> excludedTopLevelDirs, System.Collections.Generic.List<string>? warnings = null, string? contentRoot = null, System.Threading.CancellationToken ct = default) { }
+        public System.Collections.Generic.List<string> ExtractRootDirectories(string packPath, string instanceDir, System.Collections.Generic.IReadOnlyList<string> dirs, System.Collections.Generic.List<string>? warnings = null, string? contentRoot = null, System.Threading.CancellationToken ct = default) { }
+        public static System.Threading.Tasks.Task<string> ComputeSha1Async(string path, System.Threading.CancellationToken ct = default) { }
+        public static string Slugify(string name) { }
+    }
+}
+namespace ReLib.Mods.Import.Importers
+{
+    public sealed class CompositeModpackImporter : ReLib.Mods.Import.Importers.IModpackImporter
+    {
+        public CompositeModpackImporter(System.Collections.Generic.IEnumerable<ReLib.Mods.Import.Importers.IModpackImporter> importers) { }
+        public ReLib.Mods.Abstractions.Models.ImportPackFormat? Format { get; }
+        public System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ModpackInspection?> InspectAsync(string packPath, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ImportResult?> TryImportAsync(string packPath, string instanceDir, System.IProgress<double>? progress = null, System.Threading.CancellationToken ct = default) { }
+    }
+    public sealed class CurseForgeImporter : ReLib.Mods.Import.Importers.IModpackImporter
+    {
+        public CurseForgeImporter(System.Net.Http.HttpClient http, string? apiKey = null) { }
+        public ReLib.Mods.Abstractions.Models.ImportPackFormat? Format { get; }
+        public System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ImportResult?> TryImportAsync(string packPath, string instanceDir, System.IProgress<double>? progress = null, System.Threading.CancellationToken ct = default) { }
+    }
+    public interface IModpackImporter
+    {
+        ReLib.Mods.Abstractions.Models.ImportPackFormat? Format { get; }
+        System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ModpackInspection?> InspectAsync(string packPath, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ImportResult?> TryImportAsync(string packPath, string instanceDir, System.IProgress<double>? progress = null, System.Threading.CancellationToken ct = default);
+    }
+    public static class ImportDetector
+    {
+        public static ReLib.Mods.Abstractions.Models.ImportPackFormat Detect(string path) { }
+    }
+    public sealed class MrPackImporter : ReLib.Mods.Import.Importers.IModpackImporter
+    {
+        public MrPackImporter(System.Net.Http.HttpClient http) { }
+        public ReLib.Mods.Abstractions.Models.ImportPackFormat? Format { get; }
+        public System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ModpackInspection?> InspectAsync(string packPath, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ImportResult?> TryImportAsync(string packPath, string instanceDir, System.IProgress<double>? progress = null, System.Threading.CancellationToken ct = default) { }
+    }
+    public sealed class MultiMcImporter : ReLib.Mods.Import.Importers.IModpackImporter
+    {
+        public MultiMcImporter(System.Net.Http.HttpClient http) { }
+        public ReLib.Mods.Abstractions.Models.ImportPackFormat? Format { get; }
+        public System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ImportResult?> TryImportAsync(string packPath, string instanceDir, System.IProgress<double>? progress = null, System.Threading.CancellationToken ct = default) { }
+    }
+    public sealed class TechnicImporter : ReLib.Mods.Import.Importers.IModpackImporter
+    {
+        public TechnicImporter(System.Net.Http.HttpClient? http = null) { }
+        public ReLib.Mods.Abstractions.Models.ImportPackFormat? Format { get; }
+        public System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ImportResult?> TryImportAsync(string packPath, string instanceDir, System.IProgress<double>? progress = null, System.Threading.CancellationToken ct = default) { }
+    }
+}
+namespace ReLib.Mods.Import.Models
+{
+    public sealed class ImportResult : System.IEquatable<ReLib.Mods.Import.Models.ImportResult>
+    {
+        public ImportResult() { }
+        public required string InstanceId { get; init; }
+        public string? Loader { get; init; }
+        public string? LoaderVersion { get; init; }
+        public string? McVersion { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Mods.Abstractions.Models.Mod> Mods { get; init; }
+        public required string Name { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> OverrideFiles { get; init; }
+        public string? Summary { get; init; }
+    }
+    public sealed class ModpackComponentRoot : System.IEquatable<ReLib.Mods.Import.Models.ModpackComponentRoot>
+    {
+        public ModpackComponentRoot() { }
+        public required string Uid { get; init; }
+        public required string Version { get; init; }
+    }
+    public sealed class ModpackDownloadFile : System.IEquatable<ReLib.Mods.Import.Models.ModpackDownloadFile>
+    {
+        public ModpackDownloadFile() { }
+        public required System.Collections.Generic.IReadOnlyList<string> Downloads { get; init; }
+        public required ReLib.Mods.Import.Models.ModpackFileEnvironment Environment { get; init; }
+        public required ReLib.Mods.Import.Models.ModpackFileHashes Hashes { get; init; }
+        public required string Path { get; init; }
+        public required long Size { get; init; }
+    }
+    public sealed class ModpackFileEnvironment : System.IEquatable<ReLib.Mods.Import.Models.ModpackFileEnvironment>
+    {
+        public ModpackFileEnvironment() { }
+        public ReLib.Mods.Import.Models.ModpackSideRequirement Client { get; init; }
+        public ReLib.Mods.Import.Models.ModpackSideRequirement Server { get; init; }
+    }
+    public sealed class ModpackFileHashes : System.IEquatable<ReLib.Mods.Import.Models.ModpackFileHashes>
+    {
+        public ModpackFileHashes() { }
+        public string? Sha1 { get; init; }
+        public string? Sha512 { get; init; }
+    }
+    public sealed class ModpackInspection : System.IEquatable<ReLib.Mods.Import.Models.ModpackInspection>
+    {
+        public ModpackInspection() { }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Mods.Import.Models.ModpackDownloadFile> Files { get; init; }
+        public required ReLib.Mods.Abstractions.Models.ImportPackFormat Format { get; init; }
+        public required string InstanceId { get; init; }
+        public required string Name { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Mods.Import.Models.ModpackOverrideFile> Overrides { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Mods.Import.Models.ModpackComponentRoot> Roots { get; init; }
+        public string? Summary { get; init; }
+        public required string VersionId { get; init; }
+    }
+    public sealed class ModpackOverrideFile : System.IEquatable<ReLib.Mods.Import.Models.ModpackOverrideFile>
+    {
+        public ModpackOverrideFile() { }
+        public required ReLib.Mods.Import.Models.ModpackFileHashes Hashes { get; init; }
+        public required string Path { get; init; }
+        public required long Size { get; init; }
+    }
+    public enum ModpackSideRequirement
+    {
+        Required = 0,
+        Optional = 1,
+        Unsupported = 2,
+    }
+}

@@ -1,0 +1,114 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ReLib.Auth.ElyBy.Tests")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib.Auth.ElyBy
+{
+    public class ElyByAuthException : ReLib.Auth.Abstractions.AuthenticationException
+    {
+        public ElyByAuthException(string message) { }
+        public ElyByAuthException(string message, System.Exception inner) { }
+    }
+    public sealed class ElyByAuthenticator : ReLib.Auth.Abstractions.IAuthenticator
+    {
+        public ElyByAuthenticator(System.Net.Http.HttpClient http, string clientId, ReLib.Auth.ElyBy.ElyByDeviceCodeCallback? callback = null) { }
+        public ReLib.Auth.ElyBy.ElyByDeviceCodeCallback? Callback { get; set; }
+        public System.Threading.Tasks.Task<ReLib.Auth.Abstractions.AuthSession> AuthenticateAsync(ReLib.Auth.Abstractions.AuthenticateMode mode = 0, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Auth.Abstractions.AuthSession> AuthenticateAsync(string username, string password, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<bool> HasValidSessionAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task LogoutAsync(System.Threading.CancellationToken ct = default) { }
+    }
+    public delegate void ElyByDeviceCodeCallback(string userCode, string verificationUri);
+    public sealed class ElyByTwoFactorRequiredException : ReLib.Auth.ElyBy.ElyByAuthException
+    {
+        public ElyByTwoFactorRequiredException(string message) { }
+    }
+}
+namespace ReLib.Auth.ElyBy.Json
+{
+    public sealed class ElyByAuthRequest : System.IEquatable<ReLib.Auth.ElyBy.Json.ElyByAuthRequest>
+    {
+        public ElyByAuthRequest() { }
+        [System.Text.Json.Serialization.JsonPropertyName("clientToken")]
+        public string? ClientToken { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("password")]
+        public string Password { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("username")]
+        public string Username { get; init; }
+    }
+    public sealed class ElyByAuthResponse : System.IEquatable<ReLib.Auth.ElyBy.Json.ElyByAuthResponse>
+    {
+        public ElyByAuthResponse() { }
+        [System.Text.Json.Serialization.JsonPropertyName("accessToken")]
+        public string AccessToken { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("clientToken")]
+        public string ClientToken { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("selectedProfile")]
+        public ReLib.Auth.ElyBy.Json.ElyByProfile? SelectedProfile { get; init; }
+    }
+    public sealed class ElyByProfile : System.IEquatable<ReLib.Auth.ElyBy.Json.ElyByProfile>
+    {
+        public ElyByProfile() { }
+        [System.Text.Json.Serialization.JsonPropertyName("id")]
+        public string Id { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string Name { get; init; }
+    }
+    public sealed class ElyOAuthProfile : System.IEquatable<ReLib.Auth.ElyBy.Json.ElyOAuthProfile>
+    {
+        public ElyOAuthProfile() { }
+        [System.Text.Json.Serialization.JsonPropertyName("id")]
+        public int Id { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("username")]
+        public string? Username { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("uuid")]
+        public string? Uuid { get; init; }
+    }
+    public sealed class OAuthDeviceCodeResponse : System.IEquatable<ReLib.Auth.ElyBy.Json.OAuthDeviceCodeResponse>
+    {
+        public OAuthDeviceCodeResponse() { }
+        [System.Text.Json.Serialization.JsonPropertyName("device_code")]
+        public string DeviceCode { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("expires_in")]
+        public int ExpiresIn { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("interval")]
+        public int Interval { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("user_code")]
+        public string UserCode { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("verification_uri")]
+        public string VerificationUri { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("verification_url")]
+        public string VerificationUrl { get; init; }
+    }
+    public sealed class OAuthTokenResponse : System.IEquatable<ReLib.Auth.ElyBy.Json.OAuthTokenResponse>
+    {
+        public OAuthTokenResponse() { }
+        [System.Text.Json.Serialization.JsonPropertyName("access_token")]
+        public string AccessToken { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("error")]
+        public string? Error { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("expires_in")]
+        public int? ExpiresIn { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("refresh_token")]
+        public string? RefreshToken { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("token_type")]
+        public string TokenType { get; init; }
+    }
+    public sealed class YggdrasilProperty : System.IEquatable<ReLib.Auth.ElyBy.Json.YggdrasilProperty>
+    {
+        public YggdrasilProperty() { }
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string Name { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("value")]
+        public string Value { get; init; }
+    }
+    public sealed class YggdrasilSessionProfile : System.IEquatable<ReLib.Auth.ElyBy.Json.YggdrasilSessionProfile>
+    {
+        public YggdrasilSessionProfile() { }
+        [System.Text.Json.Serialization.JsonPropertyName("id")]
+        public string Id { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string Name { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("properties")]
+        public System.Collections.Generic.IReadOnlyList<ReLib.Auth.ElyBy.Json.YggdrasilProperty>? Properties { get; init; }
+    }
+}

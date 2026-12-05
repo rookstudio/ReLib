@@ -5,6 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>13</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Offline/dev-friendly: skip the NuGet vulnerability-audit download (NU1900 times out
+         without api.nuget.org and fails the build under TreatWarningsAsErrors). -->
+    <NuGetAudit Condition="'$(OfflineRestore)' == 'true'">false</NuGetAudit>
     <AnalysisLevel>latest</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

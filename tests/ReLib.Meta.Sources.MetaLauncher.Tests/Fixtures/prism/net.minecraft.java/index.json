@@ -1,0 +1,37 @@
+{
+  "formatVersion": 1,
+  "name": "Java Runtimes",
+  "uid": "net.minecraft.java",
+  "versions": [
+    {
+      "recommended": false,
+      "releaseTime": "2025-12-10T14:14:17+00:00",
+      "sha256": "b2b564b57c7d5847868e239b1610346679d89767a58e37e7f586a1f47963cfe7",
+      "version": "java25"
+    },
+    {
+      "recommended": false,
+      "releaseTime": "2025-05-19T08:30:12+00:00",
+      "sha256": "2dfe5815a6d7f788077716afe902a96a10b7c466633ff486ca4af6479ee3610b",
+      "version": "java21"
+    },
+    {
+      "recommended": false,
+      "releaseTime": "2021-11-15T14:19:45+00:00",
+      "sha256": "f9983a91a9cda58019eec1aae9475cf043b02876ecb6c13cff5d7d6d2f2489f3",
+      "version": "java17"
+    },
+    {
+      "recommended": false,
+      "releaseTime": "2021-05-10T16:43:02+00:00",
+      "sha256": "bbfc67adc6d90a68d383fd324c1b189950c5ea6f8479714552be773a1c79ebc0",
+      "version": "java16"
+    },
+    {
+      "recommended": false,
+      "releaseTime": "2020-11-17T19:26:25+00:00",
+      "sha256": "c6c3a4c60e47eb977f4d098099179406d0ebe5f999d0a44bee541d9308720984",
+      "version": "java8"
+    }
+  ]
+}

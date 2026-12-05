@@ -1,0 +1,43 @@
+{
+  "formatVersion": 1,
+  "name": "Quilt Loader",
+  "uid": "org.quiltmc.quilt-loader",
+  "versions": [
+    {
+      "recommended": false,
+      "releaseTime": "2025-10-25T17:27:40+00:00",
+      "requires": [
+        {
+          "uid": "net.fabricmc.intermediary"
+        }
+      ],
+      "sha256": "03e9baf7a836c32d6be272fc3304685a3b7b84fd94586f95bd406f3ff00b9ab8",
+      "type": "release",
+      "version": "0.29.2"
+    },
+    {
+      "recommended": true,
+      "releaseTime": "2026-07-17T23:53:18+00:00",
+      "requires": [
+        {
+          "uid": "net.fabricmc.intermediary"
+        }
+      ],
+      "sha256": "2c4b791e84546b027b76547292827b41374e28017bc49a318a5adc3cbd21e6ec",
+      "type": "release",
+      "version": "0.30.0"
+    },
+    {
+      "recommended": false,
+      "releaseTime": "2026-08-21T23:52:32+00:00",
+      "requires": [
+        {
+          "uid": "net.fabricmc.intermediary"
+        }
+      ],
+      "sha256": "6841fbe31f782c91839ca99a181e959a7fa23466c809ca828b0cfa4485b22418",
+      "type": "release",
+      "version": "0.30.1-beta.3"
+    }
+  ]
+}

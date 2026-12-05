@@ -1,0 +1,65 @@
+{
+    "id": "1.5.2",
+    "type": "release",
+    "time": "2013-04-25T17:02:44+00:00",
+    "releaseTime": "2013-04-25T17:02:44+00:00",
+    "mainClass": "net.minecraft.client.Minecraft",
+    "minecraftArguments": "${auth_player_name} ${auth_session} --gameDir ${game_directory} --assetsDir ${game_assets}",
+    "minimumLauncherVersion": 0,
+    "assetIndex": {
+        "id": "pre-1.6",
+        "sha1": "3d8e55480977e32acd9844e545177e69a52f594b",
+        "size": 74091,
+        "totalSize": 49505710,
+        "url": "https://piston-meta.mojang.com/v1/packages/3d8e55480977e32acd9844e545177e69a52f594b/pre-1.6.json"
+    },
+    "libraries": [
+        {
+            "name": "org.lwjgl.lwjgl:lwjgl:2.9.0",
+            "downloads": {
+                "artifact": {
+                    "path": "org/lwjgl/lwjgl/lwjgl/2.9.0/lwjgl-2.9.0.jar",
+                    "sha1": "56533a3d8e46c6d0bec8999275f7c8d11237c6c2",
+                    "size": 991530,
+                    "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/lwjgl/2.9.0/lwjgl-2.9.0.jar"
+                }
+            }
+        },
+        {
+            "name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.0",
+            "natives": {
+                "linux": "natives-linux",
+                "windows": "natives-windows",
+                "osx": "natives-osx"
+            },
+            "downloads": {
+                "classifiers": {
+                    "natives-linux": {
+                        "path": "org/lwjgl/lwjgl/lwjgl-platform/2.9.0/lwjgl-platform-2.9.0-natives-linux.jar",
+                        "sha1": "2f39da57f3c7b7b2f5b0c05e0f3a7bd8b1b1a0cf",
+                        "size": 475406,
+                        "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/lwjgl-platform/2.9.0/lwjgl-platform-2.9.0-natives-linux.jar"
+                    }
+                }
+            }
+        },
+        {
+            "name": "net.java.jinput:jinput:2.0.5",
+            "downloads": {
+                "artifact": {
+                    "path": "net/java/jinput/jinput/2.0.5/jinput-2.0.5.jar",
+                    "sha1": "7dbde5d86a1e9f2d3f1e9b3d3f8c1e4d5a6b7c8d",
+                    "size": 191301,
+                    "url": "https://libraries.minecraft.net/net/java/jinput/jinput/2.0.5/jinput-2.0.5.jar"
+                }
+            }
+        }
+    ],
+    "downloads": {
+        "client": {
+            "sha1": "6d1ff0a1a1b1c1d1e1f1a1b1c1d1e1f1a1b1c1d1",
+            "size": 5252468,
+            "url": "https://launcher.mojang.com/v1/objects/6d1ff0a1a1b1c1d1e1f1a1b1c1d1e1f1a1b1c1d1/client.jar"
+        }
+    }
+}

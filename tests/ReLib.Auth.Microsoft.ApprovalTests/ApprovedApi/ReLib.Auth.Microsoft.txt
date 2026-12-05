@@ -1,0 +1,129 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ReLib.Auth.Microsoft.Tests")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib.Auth.Microsoft.DeviceCodeFlow
+{
+    public delegate void DeviceCodeCallback(string userCode, string verificationUri);
+    public sealed class DeviceCodeFlowClient : ReLib.Auth.Microsoft.DeviceCodeFlow.IDeviceCodeFlowClient
+    {
+        public DeviceCodeFlowClient(System.Net.Http.HttpClient http, ReLib.Auth.Microsoft.DeviceCodeFlow.DeviceCodeCallback? callback = null) { }
+        public ReLib.Auth.Microsoft.DeviceCodeFlow.DeviceCodeCallback? Callback { get; set; }
+        public System.Threading.Tasks.Task<ReLib.Auth.Microsoft.Json.TokenResponse> PollForTokenAsync(string clientId, string deviceCode, int expiresIn, int interval, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Auth.Microsoft.Json.DeviceCodeResponse> RequestDeviceCodeAsync(string clientId, System.Threading.CancellationToken ct = default) { }
+    }
+    public interface IDeviceCodeFlowClient
+    {
+        ReLib.Auth.Microsoft.DeviceCodeFlow.DeviceCodeCallback? Callback { set; }
+        System.Threading.Tasks.Task<ReLib.Auth.Microsoft.Json.TokenResponse> PollForTokenAsync(string clientId, string deviceCode, int expiresIn, int interval, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<ReLib.Auth.Microsoft.Json.DeviceCodeResponse> RequestDeviceCodeAsync(string clientId, System.Threading.CancellationToken ct = default);
+    }
+}
+namespace ReLib.Auth.Microsoft.Json
+{
+    public sealed class DeviceCodeResponse : System.IEquatable<ReLib.Auth.Microsoft.Json.DeviceCodeResponse>
+    {
+        public DeviceCodeResponse() { }
+        [System.Text.Json.Serialization.JsonPropertyName("device_code")]
+        public string DeviceCode { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("expires_in")]
+        public int ExpiresIn { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("interval")]
+        public int Interval { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("user_code")]
+        public string UserCode { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("verification_uri")]
+        public string VerificationUri { get; init; }
+    }
+    public sealed class MinecraftAuthResponse : System.IEquatable<ReLib.Auth.Microsoft.Json.MinecraftAuthResponse>
+    {
+        public MinecraftAuthResponse() { }
+        [System.Text.Json.Serialization.JsonPropertyName("access_token")]
+        public string AccessToken { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("expires_in")]
+        public int ExpiresIn { get; init; }
+    }
+    public sealed class MinecraftProfileResponse : System.IEquatable<ReLib.Auth.Microsoft.Json.MinecraftProfileResponse>
+    {
+        public MinecraftProfileResponse() { }
+        [System.Text.Json.Serialization.JsonPropertyName("id")]
+        public string Id { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string Name { get; init; }
+    }
+    public sealed class TokenResponse : System.IEquatable<ReLib.Auth.Microsoft.Json.TokenResponse>
+    {
+        public TokenResponse() { }
+        [System.Text.Json.Serialization.JsonPropertyName("access_token")]
+        public string AccessToken { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("error")]
+        public string? Error { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("error_description")]
+        public string? ErrorDescription { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("expires_in")]
+        public int ExpiresIn { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("refresh_token")]
+        public string? RefreshToken { get; init; }
+    }
+    public sealed class XboxAuthResponse : System.IEquatable<ReLib.Auth.Microsoft.Json.XboxAuthResponse>
+    {
+        public XboxAuthResponse() { }
+        [System.Text.Json.Serialization.JsonPropertyName("DisplayClaims")]
+        public ReLib.Auth.Microsoft.Json.XboxDisplayClaims? DisplayClaims { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("Token")]
+        public string Token { get; init; }
+    }
+    public sealed class XboxDisplayClaims : System.IEquatable<ReLib.Auth.Microsoft.Json.XboxDisplayClaims>
+    {
+        public XboxDisplayClaims() { }
+        [System.Text.Json.Serialization.JsonPropertyName("xui")]
+        public System.Collections.Generic.List<ReLib.Auth.Microsoft.Json.XboxUserInfo>? Xui { get; init; }
+    }
+    public sealed class XboxUserInfo : System.IEquatable<ReLib.Auth.Microsoft.Json.XboxUserInfo>
+    {
+        public XboxUserInfo() { }
+        [System.Text.Json.Serialization.JsonPropertyName("uhs")]
+        public string? Uhs { get; init; }
+    }
+    public sealed class XstsAuthResponse : System.IEquatable<ReLib.Auth.Microsoft.Json.XstsAuthResponse>
+    {
+        public XstsAuthResponse() { }
+        [System.Text.Json.Serialization.JsonPropertyName("DisplayClaims")]
+        public ReLib.Auth.Microsoft.Json.XstsDisplayClaims? DisplayClaims { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("Token")]
+        public string Token { get; init; }
+    }
+    public sealed class XstsDisplayClaims : System.IEquatable<ReLib.Auth.Microsoft.Json.XstsDisplayClaims>
+    {
+        public XstsDisplayClaims() { }
+        [System.Text.Json.Serialization.JsonPropertyName("xui")]
+        public System.Collections.Generic.List<ReLib.Auth.Microsoft.Json.XboxUserInfo>? Xui { get; init; }
+    }
+}
+namespace ReLib.Auth.Microsoft
+{
+    public sealed class MicrosoftAuthException : ReLib.Auth.Abstractions.AuthenticationException
+    {
+        public MicrosoftAuthException(string message) { }
+        public MicrosoftAuthException(string message, System.Exception inner) { }
+    }
+    public sealed class MicrosoftAuthenticator : ReLib.Auth.Abstractions.IAuthenticator
+    {
+        public MicrosoftAuthenticator(System.Net.Http.HttpClient http, string clientId, ReLib.Auth.Microsoft.DeviceCodeFlow.DeviceCodeCallback? callback = null) { }
+        public ReLib.Auth.Microsoft.DeviceCodeFlow.DeviceCodeCallback? Callback { set; }
+        public System.Threading.Tasks.Task<ReLib.Auth.Abstractions.AuthSession> AuthenticateAsync(ReLib.Auth.Abstractions.AuthenticateMode mode = 0, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<bool> HasValidSessionAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task LogoutAsync(System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task RestoreSessionAsync(ReLib.Auth.Abstractions.AuthSession session, System.Threading.CancellationToken ct = default) { }
+    }
+}
+namespace ReLib.Auth.Microsoft.XboxLive
+{
+    public sealed class XboxLiveTokenExchanger
+    {
+        public XboxLiveTokenExchanger(System.Net.Http.HttpClient http) { }
+        public System.Threading.Tasks.Task<ReLib.Auth.Microsoft.Json.XboxAuthResponse> AuthenticateWithXboxAsync(string msaToken, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Auth.Microsoft.Json.XstsAuthResponse> AuthorizeWithXstsAsync(string xboxToken, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Auth.Microsoft.Json.MinecraftProfileResponse> GetProfileAsync(string minecraftToken, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Auth.Microsoft.Json.MinecraftAuthResponse> LoginWithXboxAsync(ReLib.Auth.Microsoft.Json.XstsAuthResponse xsts, System.Threading.CancellationToken ct = default) { }
+    }
+}

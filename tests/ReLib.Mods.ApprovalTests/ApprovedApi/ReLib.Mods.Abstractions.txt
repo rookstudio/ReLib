@@ -1,0 +1,167 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLib")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ReLib.Mods.Abstractions.Tests")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace ReLib.Mods.Abstractions
+{
+    public sealed class ManifestCorruptedException : ReLib.Mods.Abstractions.ModsException
+    {
+        public ManifestCorruptedException(string manifestPath, string message, System.Exception? inner = null) { }
+        public string ManifestPath { get; }
+    }
+    public sealed class ModDownloadException : ReLib.Mods.Abstractions.ModsException
+    {
+        public ModDownloadException(string message, int? httpStatus = default, string? url = null, System.Exception? inner = null) { }
+        public int? HttpStatusCode { get; }
+        public string? Url { get; }
+    }
+    public sealed class ModNotFoundException : ReLib.Mods.Abstractions.ModsException
+    {
+        public ModNotFoundException(string modId, string? message = null) { }
+        public string ModId { get; }
+    }
+    public sealed class ModProviderException : ReLib.Mods.Abstractions.ModsException
+    {
+        public ModProviderException(ReLib.Mods.Abstractions.Models.ModSource providerSource, string message, int? httpStatus = default, System.Exception? inner = null) { }
+        public int? HttpStatusCode { get; }
+        public ReLib.Mods.Abstractions.Models.ModSource ProviderSource { get; }
+    }
+    public sealed class ModpackImportException : ReLib.Mods.Abstractions.ModsException
+    {
+        public ModpackImportException(string packPath, string message, System.Exception? inner = null) { }
+        public string PackPath { get; }
+    }
+    public abstract class ModsException : System.Exception
+    {
+        protected ModsException(string errorCode, string message, System.Exception? inner = null) { }
+        public string ErrorCode { get; }
+    }
+    public sealed class ReLibModsConfig : System.IEquatable<ReLib.Mods.Abstractions.ReLibModsConfig>
+    {
+        public ReLibModsConfig() { }
+        public int ApiTimeoutSeconds { get; init; }
+        public int DownloadTimeoutSeconds { get; init; }
+        public bool EnableSearchCache { get; init; }
+        public string ManifestFileName { get; init; }
+        public int MaxRetries { get; init; }
+        public bool OwnsHttpClient { get; init; }
+        public int RetryBaseDelayMs { get; init; }
+        public int SearchCacheTtlSeconds { get; init; }
+        public string UserAgent { get; init; }
+    }
+}
+namespace ReLib.Mods.Abstractions.Models
+{
+    public sealed class ByteProgress : System.IEquatable<ReLib.Mods.Abstractions.Models.ByteProgress>
+    {
+        public ByteProgress() { }
+        public long BytesDownloaded { get; init; }
+        public long TotalBytes { get; init; }
+    }
+    public sealed class FileProgress : System.IEquatable<ReLib.Mods.Abstractions.Models.FileProgress>
+    {
+        public FileProgress() { }
+        public long BytesDownloaded { get; init; }
+        public required string FileName { get; init; }
+        public double Percent { get; }
+        public long TotalBytes { get; init; }
+    }
+    public enum ImportPackFormat
+    {
+        Unknown = 0,
+        MrPack = 1,
+        MultiMc = 2,
+        CurseForge = 3,
+        Technic = 4,
+    }
+    public sealed class Mod : System.IEquatable<ReLib.Mods.Abstractions.Models.Mod>
+    {
+        public Mod() { }
+        public string? DownloadUrl { get; init; }
+        public string? FileId { get; init; }
+        public required string FileName { get; init; }
+        public required string Id { get; init; }
+        public bool IsEnabled { get; init; }
+        public string? Loader { get; init; }
+        public string? McVersion { get; init; }
+        public required string Name { get; init; }
+        public string? ProjectId { get; init; }
+        public string? Sha1 { get; init; }
+        public string? Sha256 { get; init; }
+        public string? Sha512 { get; init; }
+        public required ReLib.Mods.Abstractions.Models.ModSource Source { get; init; }
+        public string? Version { get; init; }
+        public bool CanHandle(ReLib.Mods.Abstractions.Providers.IModProvider provider) { }
+    }
+    public sealed class ModSearchResult : System.IEquatable<ReLib.Mods.Abstractions.Models.ModSearchResult>
+    {
+        public ModSearchResult() { }
+        public required string Author { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> Categories { get; init; }
+        public required string Description { get; init; }
+        public int Downloads { get; init; }
+        public string? IconUrl { get; init; }
+        public string? LatestVersion { get; init; }
+        public string? LatestVersionId { get; init; }
+        public required string Name { get; init; }
+        public required string ProjectId { get; init; }
+        public required ReLib.Mods.Abstractions.Models.ModSource Source { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> Versions { get; init; }
+    }
+    public enum ModSource
+    {
+        Manual = 0,
+        Modrinth = 1,
+        CurseForge = 2,
+        MrPack = 3,
+    }
+    public sealed class ModVersionCandidate : System.IEquatable<ReLib.Mods.Abstractions.Models.ModVersionCandidate>
+    {
+        public ModVersionCandidate() { }
+        public required string DisplayName { get; init; }
+        public string? DownloadUrl { get; init; }
+        public required string FileName { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> GameVersions { get; init; }
+        public required string Id { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> Loaders { get; init; }
+        public System.DateTime PublishedAt { get; init; }
+        public string? Sha1 { get; init; }
+        public string? Sha256 { get; init; }
+        public string? Sha512 { get; init; }
+        public string? VersionNumber { get; init; }
+    }
+}
+namespace ReLib.Mods.Abstractions.Providers
+{
+    public interface IModManager
+    {
+        System.Threading.Tasks.Task<bool?> CheckForUpdateAsync(ReLib.Mods.Abstractions.Models.Mod mod, ReLib.Mods.Abstractions.Providers.IModProvider provider, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<ReLib.Mods.Abstractions.Models.Mod?> GetModAsync(string modId, string modsDir, string? manifestPath = null, System.Threading.CancellationToken ct = default);
+        ReLib.Mods.Abstractions.Providers.IModProvider? GetProvider(ReLib.Mods.Abstractions.Models.ModSource source);
+        System.Threading.Tasks.Task<ReLib.Mods.Abstractions.Models.Mod> InstallModAsync(ReLib.Mods.Abstractions.Providers.IModProvider provider, string projectId, string? fileId, string mcVersion, string? loader, string modsDir, System.IProgress<double>? progress = null, string? manifestPath = null, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<ReLib.Mods.Abstractions.Models.Mod> InstallModFromFileAsync(string filePath, string modsDir, string? manifestPath = null, ReLib.Mods.Abstractions.Models.ModSource? source = default, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Mods.Abstractions.Models.Mod>> ListModsAsync(string modsDir, string? manifestPath = null, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<bool> RemoveModAsync(string modId, string modsDir, string? manifestPath = null, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<bool> RemoveModByFileAsync(string fileName, string modsDir, string? manifestPath = null, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<bool> SetModEnabledAsync(string modId, bool enabled, string modsDir, string? manifestPath = null, System.Threading.CancellationToken ct = default);
+    }
+    public interface IModProvider
+    {
+        ReLib.Mods.Abstractions.Models.ModSource Source { get; }
+        bool CanHandle(ReLib.Mods.Abstractions.Models.Mod mod);
+        System.Threading.Tasks.Task<bool?> CheckForUpdateAsync(ReLib.Mods.Abstractions.Models.Mod mod, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<ReLib.Mods.Abstractions.Models.Mod?> GetFileAsync(string projectId, string fileId, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<ReLib.Mods.Abstractions.Models.Mod?> GetLatestVersionAsync(string projectId, string mcVersion, string? loader, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Mods.Abstractions.Models.ModVersionCandidate>> GetVersionsAsync(string projectId, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<System.IO.Stream> OpenDownloadStreamAsync(ReLib.Mods.Abstractions.Models.Mod mod, System.Threading.CancellationToken ct = default);
+        System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Mods.Abstractions.Models.ModSearchResult>> SearchAsync(string query, int limit = 20, int offset = 0, string? mcVersion = null, string? loader = null, System.Threading.CancellationToken ct = default);
+    }
+    public sealed class ModProviderCore
+    {
+        public ModProviderCore(System.Net.Http.HttpClient http, ReLib.Mods.Abstractions.ReLibModsConfig config, ReLib.Mods.Abstractions.Models.ModSource source) { }
+        public System.Threading.Tasks.Task<T?> GetJsonAsync<T>(string url, System.Text.Json.JsonSerializerOptions jsonOptions, System.Threading.CancellationToken ct = default)
+            where T :  class { }
+        public System.Threading.Tasks.Task<System.IO.Stream> OpenDownloadStreamAsync(ReLib.Mods.Abstractions.Models.Mod mod, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Mods.Abstractions.Models.ModSearchResult>> SearchCachedAsync(string query, int limit, int offset, string? mcVersion, string? loader, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Mods.Abstractions.Models.ModSearchResult>>> fetch, System.Threading.CancellationToken ct = default) { }
+        public static ReLib.Mods.Abstractions.Models.ModVersionCandidate? SelectLatest(System.Collections.Generic.IReadOnlyList<ReLib.Mods.Abstractions.Models.ModVersionCandidate> candidates, string? mcVersion, string? loader) { }
+    }
+}

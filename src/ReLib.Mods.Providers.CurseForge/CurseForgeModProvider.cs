@@ -27,8 +27,9 @@ public sealed class CurseForgeModProvider : IModProvider, IDisposable
     };
 
     /// <summary>Create a CurseForge provider with a pre-configured HttpClient (must have X-Api-Key set).</summary>
-    /// <param name="http">HttpClient. Must have the <c>X-Api-Key</c> header set.
-    /// The caller retains ownership unless <paramref name="ownsClient"/> is true.</param>
+    /// <param name="http">HttpClient. Must have the <c>X-Api-Key</c> header set. Provider endpoints
+    /// are absolute, so the caller's BaseAddress is never modified; the caller retains ownership
+    /// unless <paramref name="ownsClient"/> is true.</param>
     /// <param name="config">Optional configuration.</param>
     /// <param name="ownsClient">If true, disposes the HttpClient on Dispose().</param>
     public CurseForgeModProvider(HttpClient http, ReLibModsConfig? config = null, bool ownsClient = false)
@@ -37,8 +38,6 @@ public sealed class CurseForgeModProvider : IModProvider, IDisposable
         _ownsClient = ownsClient;
         var cfg = config ?? new ReLibModsConfig();
         _core = new ModProviderCore(http, cfg, ModSource.CurseForge);
-        if (_http.BaseAddress == null)
-            _http.BaseAddress = new Uri(CurseForgeEndpoints.BaseUrl);
         // The API requires a caller-identifying User-Agent; apply the configured value
         // when the injected client does not already set one.
         if (_http.DefaultRequestHeaders.UserAgent.Count == 0)
@@ -302,7 +301,10 @@ public sealed class CurseForgeModProvider : IModProvider, IDisposable
     private static ModVersionCandidate MapCandidate(CurseForgeFileData file)
     {
         var sha1 = file.Hashes?.FirstOrDefault(h => h.Algo == 1)?.Value;
-        var sha256 = file.Hashes?.FirstOrDefault(h => h.Algo == 2)?.Value;
+        // CurseForge's algo 2 is MD5, not SHA-256. Exposing a 32-hex MD5 digest under the
+        // Sha256 field would make every later verification fail; only accept a 64-hex value if
+        // the API ever starts publishing SHA-256 under that id.
+        var sha256 = file.Hashes?.FirstOrDefault(h => h.Algo == 2 && h.Value.Length == 64)?.Value;
 
         // Loader names appear as entries in gameVersions ("Forge", "Fabric", ...) —
         // extract them so the loader filter in SelectLatest actually applies.

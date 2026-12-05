@@ -29,13 +29,13 @@ internal static class LibraryPathResolver
         return MavenPathToUrl(MavenRepositories.LibrariesMinecraftNet, library.Name);
     }
 
-    /// <summary>True when the entry publishes no main artifact at all — it exists purely to
-    /// carry per-OS native classifiers (LWJGL 2.x <c>lwjgl-platform</c>, <c>jinput-platform</c>).
-    /// Such an entry must be skipped by the downloader (there is nothing to download) and must
-    /// stay off the classpath (the JAR it names is never written to disk). Both callers share
-    /// this predicate so the two paths cannot drift apart.</summary>
+    /// <summary>True for an entry that contributes only an extracted native payload, never a
+    /// classpath jar: a legacy <c>natives</c> map or a standalone <c>natives-*</c> classifier in
+    /// either metadata shape. Such entries stay off the classpath; the legacy native-only shape
+    /// also has no main artifact to download. Both callers share this predicate so the two paths
+    /// cannot drift apart.</summary>
     internal static bool IsNativeOnly(LibraryEntry library) =>
-        library.Natives != null && library.Url == null && library.MavenBaseUrl == null;
+        NativeClassifierSelection.IsNativeOnly(library);
 
     internal static string ResolveLocalPath(LibraryEntry library, string librariesDir)
     {

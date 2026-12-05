@@ -13,9 +13,10 @@ namespace ReLib.Engine.Abstractions.Install;
 /// handed a second, overlapping source of truth.</para></summary>
 public sealed record InstallPlan
 {
-    /// <summary>Every downloadable file: launch libraries, installer libraries, the native
-    /// classifier jars, the asset index JSON, the asset objects, and the client jar. One entry per
-    /// distinct target (fallback URLs are already collapsed to the primary).</summary>
+    /// <summary>Every downloadable file: launch libraries, installer libraries, module-path
+    /// libraries, the native classifier jars, the asset index JSON, the asset objects, and the
+    /// client jar. One entry per distinct target; alternate repositories ride on
+    /// <see cref="InstallFile.FallbackUrls"/>.</summary>
     public required IReadOnlyList<InstallFile> Files { get; init; }
 
     /// <summary>The native classifier jars whose contents must be extracted into the natives
@@ -42,6 +43,9 @@ public sealed record InstallFile
 
     /// <summary>Absolute download URL.</summary>
     public required string Url { get; init; }
+
+    /// <summary>Alternate absolute URLs for the same target, tried after <see cref="Url"/>.</summary>
+    public IReadOnlyList<string> FallbackUrls { get; init; } = [];
 
     /// <summary>Lowercase hex digest in <see cref="DigestAlgorithm"/>, or null when the publisher
     /// declared none — a caller that requires a verifiable promise must decide how to treat that

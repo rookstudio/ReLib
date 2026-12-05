@@ -67,8 +67,13 @@ moved here.
   would start; `LaunchAsync(config)` starts that config verbatim, so a preview/approval surface and
   the real start cannot diverge. The command-line printer uses the same assembly path.
 - **Native selection** — `DescribeNatives` and `InstallPlan.Natives` cover both legacy per-OS
-  `natives` maps and modern standalone `:natives-<platform>` classifier libraries, so a caller
-  that projects natives into its own store does not have to reclassify the profile.
+  `natives` maps and modern standalone classifier libraries in both metadata shapes
+  (`group:artifact:version:natives-*` and meta-launcher's `group:artifact-natives-*:version`).
+  The caller gets the one architecture variant this process can use; native-only entries stay off
+  the classpath.
+- **Fallback repositories** — `GameFileEntry.FallbackUrls` and `InstallFile.FallbackUrls` carry
+  alternate repositories for one target; the installer tries them in order instead of losing them
+  to path deduplication.
 - **Pluggable auth** — Microsoft (device-code OAuth), Ely.by; offline play via the ReLib.Auth.Offline package + explicit authenticator registration.
 - **Mod loading** — metadata providers for Modrinth and CurseForge, plus modpack importers
   (mrpack, MultiMC, CurseForge, Technic).

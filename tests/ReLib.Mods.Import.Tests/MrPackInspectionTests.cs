@@ -380,6 +380,47 @@ public sealed class MrPackInspectionTests
     }
 
     [Fact]
+    public async Task Inspect_SkipsFilesMarkedClientUnsupported()
+    {
+        var file = """
+            {"path":"mods/server-only.jar","hashes":{"sha1":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+             "downloads":["https://cdn.example/a"],"fileSize":1,
+             "env":{"client":"unsupported","server":"required"}}
+            """;
+        var pack = CreateMrPack(Manifest(file));
+
+        var result = await Importer().InspectAsync(pack);
+
+        result.Should().NotBeNull();
+        result!.Files.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LegacyImport_InstanceDirectoryWithTrailingSeparator_StillConfines()
+    {
+        var pack = CreateMrPack(ValidManifest("config/settings.toml"));
+        var instance = NewTempDir() + Path.DirectorySeparatorChar;
+
+        await Importer(HttpStatusCode.InternalServerError).TryImportAsync(pack, instance);
+
+        File.Exists(Path.Combine(instance, "config", "settings.toml")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task LegacyImport_HashMismatchIsDiscarded()
+    {
+        var pack = CreateMrPack(ValidManifest("mods/a.jar"));
+        var instance = NewTempDir();
+        var importer = new MrPackImporter(new HttpClient(new CountingHandler()));
+
+        var result = await importer.TryImportAsync(pack, instance);
+
+        result.Should().NotBeNull();
+        result!.Mods.Should().BeEmpty();
+        File.Exists(Path.Combine(instance, "mods", "a.jar")).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task LegacyImport_FailedModDownloadIsSkipped()
     {
         var pack = CreateMrPack(ValidManifest("mods/a.jar"));

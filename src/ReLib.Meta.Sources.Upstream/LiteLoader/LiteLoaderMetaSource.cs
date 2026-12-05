@@ -118,6 +118,16 @@ public sealed class LiteLoaderMetaSource : IMetaSource
         };
     }
 
+    private static bool IsDirectArtifactUrl(string url)
+    {
+        var slash = url.LastIndexOf('/');
+        var fileName = slash >= 0 ? url[(slash + 1)..] : url;
+        var dot = fileName.LastIndexOf('.');
+        if (dot < 0) return false;
+        var extension = fileName[(dot + 1)..];
+        return extension is "jar" or "zip" or "pom";
+    }
+
     internal static string GetVersionString(string mcVersion, string loaderVersion)
         => $"{mcVersion}-{loaderVersion}";
 
@@ -184,7 +194,9 @@ public sealed class LiteLoaderMetaSource : IMetaSource
             new()
             {
                 Name = $"com.mumfrey:liteloader:{loaderVersion}",
-                Url = LiteLoaderEndpoints.DefaultDownloadServer,
+                // The manifest value is a repository root, not the artifact itself. Assigning it
+                // to Url made the downloader fetch the directory page into the loader jar.
+                MavenBaseUrl = LiteLoaderEndpoints.DefaultDownloadServer,
             },
         };
 
@@ -193,16 +205,16 @@ public sealed class LiteLoaderMetaSource : IMetaSource
         {
             if (lib.Name == null) continue;
 
-            var url = lib.Url;
-            // Some libs are only available on LiteLoader's repo
-            if (LiteLoaderOnlyLibs.Contains(lib.Name))
-                url = DefaultBaseUrl;
+            var url = LiteLoaderOnlyLibs.Contains(lib.Name) ? DefaultBaseUrl : lib.Url;
+            url ??= DefaultBaseUrl;
+            if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                url = string.Concat("https://", url.AsSpan("http://".Length));
 
-            libraries.Add(new LibraryEntry
-            {
-                Name = lib.Name,
-                Url = url,
-            });
+            // LiteLoader's manifest `url` is documented and used as a Maven repository root.
+            // A direct artifact URL is still accepted for a future shape that supplies one.
+            libraries.Add(IsDirectArtifactUrl(url)
+                ? LibraryEntry.FromDirectUrl(lib.Name, url)
+                : new LibraryEntry { Name = lib.Name, MavenBaseUrl = url });
         }
 
         // Build game arguments with --tweakClass

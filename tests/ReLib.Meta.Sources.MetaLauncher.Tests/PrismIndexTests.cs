@@ -108,6 +108,16 @@ public class PrismIndexTests
     }
 
     [Fact]
+    public async Task GetComponent_NotFound_ReturnsNull()
+    {
+        var source = new MetaLauncherSource(new FixtureClient());
+
+        var component = await source.GetComponentAsync("net.minecraft", "0.0.0-does-not-exist");
+
+        component.Should().BeNull();
+    }
+
+    [Fact]
     public async Task GetIndex_FetchFailure_Propagates()
     {
         var failing = new ThrowingClient();

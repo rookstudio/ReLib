@@ -42,7 +42,7 @@ internal sealed class CachingMetaSource : IMetaSource
     /// and shadows the corrected metadata. Entries live under a per-generation segment so a bump
     /// leaves the old generation orphaned and unread rather than served stale. Bump it whenever the
     /// cached component content can change for the same uid+version.</summary>
-    private const int CacheSchema = 5;
+    private const int CacheSchema = 6;
 
     private const string IndexFileName = "index.json";
 
@@ -203,7 +203,7 @@ internal sealed class CachingMetaSource : IMetaSource
         // Process-private temp name: two launchers sharing one cache directory must not write to
         // the same scratch file. The move is atomic, so a reader sees either the old entry or the
         // new one, never a partial write.
-        var temp = $"{path}.{Environment.ProcessId}.tmp";
+        var temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);

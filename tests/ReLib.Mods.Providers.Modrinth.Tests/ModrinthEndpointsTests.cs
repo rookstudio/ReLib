@@ -9,7 +9,7 @@ public class ModrinthEndpointsTests
     public void Search_ShouldBuildCorrectUrl()
     {
         var url = ModrinthEndpoints.Search("jei", 10);
-        url.Should().Be("search?query=jei&limit=10&offset=0");
+        url.Should().Be("https://api.modrinth.com/v2/search?query=jei&limit=10&offset=0");
     }
 
     [Fact]
@@ -23,28 +23,28 @@ public class ModrinthEndpointsTests
     public void Project_ShouldBuildCorrectUrl()
     {
         var url = ModrinthEndpoints.Project("ABC123");
-        url.Should().Be("project/ABC123");
+        url.Should().Be("https://api.modrinth.com/v2/project/ABC123");
     }
 
     [Fact]
     public void ProjectVersions_ShouldBuildCorrectUrl()
     {
         var url = ModrinthEndpoints.ProjectVersions("ABC123");
-        url.Should().Be("project/ABC123/version");
+        url.Should().Be("https://api.modrinth.com/v2/project/ABC123/version");
     }
 
     [Fact]
     public void Version_ShouldBuildCorrectUrl()
     {
         var url = ModrinthEndpoints.Version("ver123");
-        url.Should().Be("version/ver123");
+        url.Should().Be("https://api.modrinth.com/v2/version/ver123");
     }
 
     [Fact]
     public void VersionFile_ShouldBuildCorrectUrl()
     {
         var url = ModrinthEndpoints.VersionFile("abc123", "sha1");
-        url.Should().Be("version_file/abc123?algorithm=sha1");
+        url.Should().Be("https://api.modrinth.com/v2/version_file/abc123?algorithm=sha1");
     }
 }
 

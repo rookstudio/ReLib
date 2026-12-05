@@ -290,6 +290,12 @@ public sealed class ElyByAuthenticator : IAuthenticator
             {
                 throw new ElyByAuthException("Device code expired");
             }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested
+                && !timeoutCts.Token.IsCancellationRequested)
+            {
+                // HttpClient.Timeout surfaces as TaskCanceledException; retry like any other
+                // transient transport failure until the device code expires.
+            }
             catch (HttpRequestException)
             {
                 // Transient error — retry
@@ -348,16 +354,22 @@ public sealed class ElyByAuthenticator : IAuthenticator
         var oauthProfile = JsonSerializer.Deserialize<ElyOAuthProfile>(profileJson, SnakeCaseOptions)
                            ?? throw new InvalidOperationException("Failed to parse OAuth profile");
 
-        var id = oauthProfile.Uuid ?? oauthProfile.Id.ToString(CultureInfo.InvariantCulture);
-        var username = oauthProfile.Username ?? "Unknown";
         var uuid = oauthProfile.Uuid;
+        if (string.IsNullOrWhiteSpace(uuid))
+            throw new ElyByAuthException(
+                $"Ely.by account {oauthProfile.Id.ToString(CultureInfo.InvariantCulture)} has no game profile UUID.");
+        var username = oauthProfile.Username;
+        if (string.IsNullOrWhiteSpace(username))
+            throw new ElyByAuthException("Ely.by account profile did not include a username.");
+
+        var normalizedUuid = NormalizeUuid(uuid);
 
         // 2. Fetch skin from Yggdrasil session server
         var (skinUrl, skinModel) = await FetchSkinAsync(username, ct).ConfigureAwait(false);
 
         var session = new AuthSession
         {
-            Uuid = uuid ?? id,
+            Uuid = normalizedUuid,
             Username = username,
             AccessToken = accessToken,
             RefreshToken = refreshToken,
@@ -380,23 +392,32 @@ public sealed class ElyByAuthenticator : IAuthenticator
         if (string.IsNullOrWhiteSpace(username))
             return (null, null);
 
-        using var skinRequest = new HttpRequestMessage(HttpMethod.Get,
-            $"{ElyByEndpoints.SkinProfileUrl}/{username}");
-        using var skinResponse = await _http.SendAsync(skinRequest, ct).ConfigureAwait(false);
-        if (!skinResponse.IsSuccessStatusCode)
-            return (null, null);
-
-        var skinJson = await skinResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        var skinProfile = JsonSerializer.Deserialize<YggdrasilSessionProfile>(skinJson, SnakeCaseOptions);
-        if (skinProfile?.Properties == null)
-            return (null, null);
-
-        foreach (var prop in skinProfile.Properties)
+        try
         {
-            if (prop.Name == "textures")
-                return ExtractTextures(prop.Value);
+            using var skinRequest = new HttpRequestMessage(HttpMethod.Get,
+                $"{ElyByEndpoints.SkinProfileUrl}/{Uri.EscapeDataString(username)}");
+            using var skinResponse = await _http.SendAsync(skinRequest, ct).ConfigureAwait(false);
+            if (!skinResponse.IsSuccessStatusCode)
+                return (null, null);
+
+            var skinJson = await skinResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var skinProfile = JsonSerializer.Deserialize<YggdrasilSessionProfile>(skinJson, SnakeCaseOptions);
+            if (skinProfile?.Properties == null)
+                return (null, null);
+
+            foreach (var prop in skinProfile.Properties)
+            {
+                if (prop.Name == "textures")
+                    return ExtractTextures(prop.Value);
+            }
+            return (null, null);
         }
-        return (null, null);
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Skin data is optional. A DNS failure, timeout or malformed texture payload must
+            // not turn valid credentials into a failed login; caller cancellation still does.
+            return (null, null);
+        }
     }
 
     /// <summary>Extract the JWT <c>exp</c> claim (Ely.by authserver tokens are JWTs).

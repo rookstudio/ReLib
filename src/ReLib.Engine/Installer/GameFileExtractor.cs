@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.IO.Compression;
+using ReLib.Engine;
 
 namespace ReLib.Engine.Installer;
 
@@ -55,8 +56,16 @@ internal sealed class GameFileExtractor : IGameFileExtractor
         var files = new List<GameFileEntry>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // Libraries (launch classpath)
+        // Libraries (launch classpath and module-path)
         foreach (var entry in ExtractLibraries(profile, paths))
+        {
+            if (seen.Add(entry.Path))
+                files.Add(entry);
+        }
+
+        // Module-path libraries are consumed by ModLauncherTierStrategy and must be on disk too;
+        // omitting them left a profile with a non-empty module path naming files nobody installed.
+        foreach (var entry in ExtractLibrarySet(profile.ModuleLibraries, paths))
         {
             if (seen.Add(entry.Path))
                 files.Add(entry);
@@ -129,6 +138,7 @@ internal sealed class GameFileExtractor : IGameFileExtractor
                 Name = entry.Name,
                 RelativePath = Relative(gameDir, entry.Path),
                 Url = entry.Url,
+                FallbackUrls = entry.FallbackUrls,
                 Digest = entry.Hash,
                 DigestAlgorithm = entry.HashAlgorithm,
                 Size = entry.Size == 0 ? null : entry.Size,
@@ -183,6 +193,8 @@ internal sealed class GameFileExtractor : IGameFileExtractor
         var librariesDir = paths.LibrariesDirectory ?? Path.Combine(gameDir, "libraries");
         var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in ExtractLibraries(profile, paths))
+            present.Add(Relative(gameDir, entry.Path));
+        foreach (var entry in ExtractLibrarySet(profile.ModuleLibraries, paths))
             present.Add(Relative(gameDir, entry.Path));
         foreach (var entry in ExtractLibrarySet(profile.InstallerLibraries, paths))
             present.Add(Relative(gameDir, entry.Path));
@@ -242,7 +254,7 @@ internal sealed class GameFileExtractor : IGameFileExtractor
         // install would) finds nothing and yields an empty, wrong copy list.
         var indexesDir = Path.Combine(
             assetIndexCacheDir is null ? assetsDir : Path.GetFullPath(assetIndexCacheDir), "indexes");
-        var indexPath = Path.Combine(indexesDir, $"{assetIndexId}.json");
+        var indexPath = SafePath.ResolveWithinRoot(indexesDir, $"{assetIndexId}.json");
         if (File.Exists(indexPath))
         {
             try
@@ -313,11 +325,29 @@ internal sealed class GameFileExtractor : IGameFileExtractor
             // and the game dying on UnsatisfiedLinkError.
             if (url != null)
             {
+                // Alternate repositories are alternatives for one target, not extra entries.
+                // Emitting them as separate entries was silently defeated by the path
+                // deduplication in ExtractCoreAsync, so a primary 404 never reached a mirror.
+                var fallbackUrls = new List<string>();
+                if (library.FallbackBaseUrls != null)
+                {
+                    foreach (var fallback in library.FallbackBaseUrls)
+                    {
+                        var fallbackUrl = $"{fallback.TrimEnd('/')}/{LibraryPathResolver.MavenToRelativePath(library.Name)}";
+                        if (!string.Equals(fallbackUrl, url, StringComparison.Ordinal)
+                            && !fallbackUrls.Contains(fallbackUrl, StringComparer.Ordinal))
+                        {
+                            fallbackUrls.Add(fallbackUrl);
+                        }
+                    }
+                }
+
                 yield return new GameFileEntry
                 {
                     Name = library.Name,
                     Path = localPath,
                     Url = url,
+                    FallbackUrls = fallbackUrls.AsReadOnly(),
                     Hash = library.Sha1 ?? library.Sha256,
                     HashAlgorithm = library.Sha1 != null
                         ? FileHashAlgorithm.Sha1
@@ -325,30 +355,6 @@ internal sealed class GameFileExtractor : IGameFileExtractor
                     Size = library.Size ?? 0,
                     IsAlwaysStale = IsNonStandardExtension(library.Name),
                 };
-
-                // Fallback URLs from metadata (alternate repos).  Emitted as separate entries;
-                // the installer deduplicates by path — if the primary succeeds the fallback is
-                // skipped; if the primary 404s the fallback is tried.
-                if (library.FallbackBaseUrls != null)
-                {
-                    foreach (var fallback in library.FallbackBaseUrls)
-                    {
-                        var fallbackUrl = $"{fallback.TrimEnd('/')}/{LibraryPathResolver.MavenToRelativePath(library.Name)}";
-                        if (fallbackUrl == url) continue;
-                        yield return new GameFileEntry
-                        {
-                            Name = library.Name,
-                            Path = localPath,
-                            Url = fallbackUrl,
-                            Hash = library.Sha1 ?? library.Sha256,
-                            HashAlgorithm = library.Sha1 != null
-                                ? FileHashAlgorithm.Sha1
-                                : FileHashAlgorithm.Sha256,
-                            Size = library.Size ?? 0,
-                            IsAlwaysStale = IsNonStandardExtension(library.Name),
-                        };
-                    }
-                }
             }
 
             // Native library artifact (if applicable)
@@ -459,7 +465,7 @@ internal sealed class GameFileExtractor : IGameFileExtractor
 
         foreach (var javaFile in files)
         {
-            var localPath = Path.Combine(runtimeDir, javaFile.Name);
+            var localPath = SafePath.ResolveWithinRoot(Path.GetFullPath(runtimeDir), javaFile.Name);
 
             var entry = new GameFileEntry
             {
@@ -528,7 +534,7 @@ internal sealed class GameFileExtractor : IGameFileExtractor
         // The index must be parsed to enumerate the individual asset objects, so it is
         // downloaded here (it is small, ~hundreds of KB) rather than queued through the
         // installer pipeline.
-        var indexPath = Path.Combine(indexesDir, $"{assetIndex.Id}.json");
+        var indexPath = SafePath.ResolveWithinRoot(indexesDir, $"{assetIndex.Id}.json");
         if (!await IsIndexCurrentAsync(indexPath, assetIndex.Sha1, ct).ConfigureAwait(false))
             await DownloadIndexAsync(indexPath, assetIndex.Url, assetIndex.Sha1, http, ct).ConfigureAwait(false);
 
@@ -576,7 +582,9 @@ internal sealed class GameFileExtractor : IGameFileExtractor
         for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
             ct.ThrowIfCancellationRequested();
-            var tempPath = indexPath + ".tmp";
+            // Each attempt gets its own scratch file; a shared suffix lets two installers
+            // write the same index concurrently and hand a reader a truncated temp file.
+            var tempPath = indexPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct)
@@ -678,14 +686,27 @@ internal sealed class GameFileExtractor : IGameFileExtractor
         {
             ct.ThrowIfCancellationRequested();
 
-            if (string.IsNullOrEmpty(value?.Hash) || value.Hash.Length < 2)
+            if (string.IsNullOrEmpty(value?.Hash)
+                || value.Hash.Length != 40
+                || !value.Hash.All(Uri.IsHexDigit))
                 continue;
 
             var objectPath = Path.Combine(objectsDir, value.Hash[..2], value.Hash);
             if (!File.Exists(objectPath))
                 continue;
 
-            var destinationPath = Path.Combine(destination, key);
+            string destinationPath;
+            try
+            {
+                // Asset keys are remote data. A key containing `..` must never steer the
+                // materialised copy outside the layout directory.
+                destinationPath = SafePath.ResolveWithinRoot(destination, key);
+            }
+            catch (InvalidOperationException)
+            {
+                continue;
+            }
+
             if (File.Exists(destinationPath))
                 continue;
 
@@ -733,7 +754,9 @@ internal sealed class GameFileExtractor : IGameFileExtractor
             foreach (var (key, value) in index.Objects)
             {
                 var hash = value.Hash;
-                if (string.IsNullOrEmpty(hash))
+                if (string.IsNullOrEmpty(hash)
+                    || hash.Length != 40
+                    || !hash.All(Uri.IsHexDigit))
                     continue;
 
                 var prefix = hash[..2];
@@ -903,12 +926,8 @@ internal sealed class GameFileExtractor : IGameFileExtractor
             return true;
         }
 
-        var parts = library.Name.Split(':');
-        if (parts.Length < 4)
-            return false;
-        var classifierName = parts[3].Split('@')[0]
-            .Replace("${arch}", Environment.Is64BitOperatingSystem ? "64" : "32", StringComparison.Ordinal);
-        if (!IsPlatformNativeClassifier(classifierName))
+        if (!NativeClassifierSelection.TryGetStandaloneClassifier(library.Name, out var classifierName)
+            || !NativeClassifierSelection.IsPlatformClassifier(classifierName))
             return false;
 
         nativePath = LibraryPathResolver.ResolveLocalPath(library, librariesDir);
@@ -924,16 +943,6 @@ internal sealed class GameFileExtractor : IGameFileExtractor
         }
         return true;
     }
-
-    /// <summary>True when a standalone classifier names this machine's natives: the exact variant
-    /// (<c>natives-linux-arm64</c>) or its family (<c>natives-linux</c>). Another OS's natives and
-    /// non-native classifiers such as <c>sources</c> are not selected.</summary>
-    private static bool IsPlatformNativeClassifier(string classifier) =>
-        string.Equals(classifier, $"natives-{Platform.OsName}", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(
-            classifier,
-            $"natives-{Platform.OsFamily(Platform.OsName)}",
-            StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Resolve the platform-specific classifier name from a natives dictionary.
     /// The dictionary maps OS names to classifier suffixes

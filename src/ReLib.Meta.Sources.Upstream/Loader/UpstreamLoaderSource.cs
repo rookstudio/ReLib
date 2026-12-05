@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Xml;
 using ReLib.Meta.Abstractions.Sourcing;
 using ReLib.Meta.Sources.Upstream.Mojang.Json;
 using ReLib.Meta.Sources.Upstream.Shared;
@@ -32,9 +33,17 @@ public sealed class UpstreamLoaderSource : IMetaSource
     /// <summary>List all loader versions, following the loader's index shape.</summary>
     public async Task<IReadOnlyList<MetaComponentRef>> GetIndexAsync(CancellationToken ct = default)
     {
-        return _data.IsMavenShape
-            ? await GetMavenIndexAsync(ct).ConfigureAwait(false)
-            : await GetKnotIndexAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return _data.IsMavenShape
+                ? await GetMavenIndexAsync(ct).ConfigureAwait(false)
+                : await GetKnotIndexAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (ex is JsonException or XmlException)
+        {
+            throw new MalformedResponseException(_data.Uid, ex.Message, ex);
+        }
     }
 
     /// <summary>Fetch a loader component by uid+version (composite profile id for knot loaders).</summary>
@@ -43,9 +52,17 @@ public sealed class UpstreamLoaderSource : IMetaSource
         if (uid != _data.Uid)
             return null;
 
-        return _data.IsMavenShape
-            ? await GetMavenComponentAsync(version, ct).ConfigureAwait(false)
-            : await GetKnotComponentAsync(version, ct).ConfigureAwait(false);
+        try
+        {
+            return _data.IsMavenShape
+                ? await GetMavenComponentAsync(version, ct).ConfigureAwait(false)
+                : await GetKnotComponentAsync(version, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (ex is JsonException or XmlException)
+        {
+            throw new MalformedResponseException(_data.Uid, ex.Message, ex);
+        }
     }
 
     /// <summary>GET a URL, wrapping transport failures in <see cref="MetaSourceUnavailableException"/>.
@@ -228,11 +245,27 @@ public sealed class UpstreamLoaderSource : IMetaSource
             return false;
 
         var remainder = profileId[prefix.Length..];
-        var lastHyphen = remainder.LastIndexOf('-');
-        if (lastHyphen <= 0) return false;
 
-        loaderVersion = remainder[..lastHyphen];
-        gameVersion = remainder[(lastHyphen + 1)..];
-        return !string.IsNullOrEmpty(loaderVersion) && !string.IsNullOrEmpty(gameVersion);
+        // A game version may itself contain hyphens ("1.20.4-pre1"), and so may a loader version.
+        // Walk from the right and take the first split whose game-version side starts like a
+        // Minecraft version; splitting at the last hyphen alone produces game "pre1".
+        for (var hyphen = remainder.Length - 1; hyphen > 0; hyphen--)
+        {
+            if (remainder[hyphen] != '-') continue;
+
+            var candidateGame = remainder[(hyphen + 1)..];
+            if (!LooksLikeGameVersion(candidateGame)) continue;
+
+            gameVersion = candidateGame;
+            loaderVersion = remainder[..hyphen];
+            return loaderVersion.Length > 0;
+        }
+
+        return false;
     }
+
+    private static bool LooksLikeGameVersion(string value) =>
+        value.Length > 0
+        && (char.IsAsciiDigit(value[0])
+            || (value[0] is 'a' or 'b' or 'c' && value.Length > 1 && char.IsAsciiDigit(value[1])));
 }

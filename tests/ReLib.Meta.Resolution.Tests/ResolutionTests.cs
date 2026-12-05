@@ -66,6 +66,60 @@ public class ResolutionTests
     }
 
     [Fact]
+    public async Task Resolve_VersionlessRequirement_UsesRootGameVersionRegardlessOfRootOrder()
+    {
+        var source = new InMemoryMetaSource();
+        source.Add(new MetaComponentBuilder()
+            .WithUid("net.minecraft").WithVersion("26.3-snapshot-7").WithOrder(-2).Build());
+        source.Add(new MetaComponentBuilder()
+            .WithUid("net.fabricmc.fabric-loader").WithVersion("0.16.0").WithOrder(5)
+            .WithRequires(new MetaRequirement { Uid = "net.fabricmc.intermediary" })
+            .Build());
+        source.Add(new MetaComponentBuilder()
+            .WithUid("net.fabricmc.intermediary").WithVersion("26.3-snapshot-7").WithOrder(6).Build());
+        source.Add(new MetaComponentBuilder()
+            .WithUid("net.fabricmc.intermediary").WithVersion("1.21").WithOrder(6)
+            .WithRequires(new MetaRequirement { Uid = "net.minecraft", ExactVersion = "1.21" })
+            .Build());
+        source.SetIndexMetadata("net.fabricmc.intermediary", "26.3-snapshot-7", mcVersion: "26.3-snapshot-7");
+        source.SetIndexMetadata("net.fabricmc.intermediary", "1.21", mcVersion: "1.21", recommended: true);
+
+        var resolver = new DependencyGraphResolver(source);
+        var index = await source.GetIndexAsync();
+        var roots = new[]
+        {
+            index.Single(r => r.Uid == "net.fabricmc.fabric-loader"),
+            index.Single(r => r.Uid == "net.minecraft"),
+        };
+
+        var result = await resolver.ResolveAsync(roots);
+
+        result.Components.Should().Contain(c =>
+            c.Uid == "net.fabricmc.intermediary" && c.Version == "26.3-snapshot-7");
+        result.Components.Should().NotContain(c =>
+            c.Uid == "net.fabricmc.intermediary" && c.Version == "1.21");
+        result.Components.Should().ContainSingle(c => c.Uid == "net.minecraft");
+    }
+
+    [Fact]
+    public async Task Resolve_RootRequirementConflictWithRootVersion_Throws()
+    {
+        var source = new InMemoryMetaSource();
+        source.Add(new MetaComponentBuilder().WithUid("net.minecraft").WithVersion("1.21").Build());
+        source.Add(new MetaComponentBuilder().WithUid("net.minecraftforge").WithVersion("47.3.0")
+            .WithRequires(new MetaRequirement { Uid = "net.minecraft", ExactVersion = "1.20.1" })
+            .Build());
+
+        var resolver = new DependencyGraphResolver(source);
+        var roots = await source.GetIndexAsync();
+
+        Func<Task> act = () => resolver.ResolveAsync(
+            roots.Where(r => r.Uid is "net.minecraft" or "net.minecraftforge").ToList());
+
+        await act.Should().ThrowAsync<ResolutionConflictException>();
+    }
+
+    [Fact]
     public async Task Resolve_MissingTransitive_OmitsOnlyThatBranch()
     {
         var source = new InMemoryMetaSource();

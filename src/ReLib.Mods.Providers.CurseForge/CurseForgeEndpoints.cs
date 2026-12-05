@@ -12,7 +12,7 @@ internal static class CurseForgeEndpoints
         // The API caps pageSize at 50 and requires index + pageSize <= 10000.
         limit = Math.Clamp(limit, 1, 50);
         offset = Math.Clamp(offset, 0, 10_000 - limit);
-        return $"mods/search?gameId={MinecraftGameId}&searchFilter={Uri.EscapeDataString(query)}&pageSize={limit}&index={offset}{(mcVersion != null ? $"&gameVersion={Uri.EscapeDataString(mcVersion)}" : "")}{(loader != null ? $"&modLoaderType={LoaderToType(loader)}" : "")}";
+        return $"{BaseUrl}mods/search?gameId={MinecraftGameId}&searchFilter={Uri.EscapeDataString(query)}&pageSize={limit}&index={offset}{(mcVersion != null ? $"&gameVersion={Uri.EscapeDataString(mcVersion)}" : "")}{(loader != null ? $"&modLoaderType={LoaderToType(loader)}" : "")}";
     }
 
     private static int LoaderToType(string loader) => loader.ToLowerInvariant() switch
@@ -34,14 +34,14 @@ internal static class CurseForgeEndpoints
     {
         limit = Math.Clamp(limit, 1, 50);
         offset = Math.Clamp(offset, 0, 10_000 - limit);
-        return $"mods/{modId}/files?pageSize={limit}&index={offset}";
+        return $"{BaseUrl}mods/{modId}/files?pageSize={limit}&index={offset}";
     }
 
     public static string File(int modId, int fileId) =>
-        $"mods/{modId}/files/{fileId}";
+        $"{BaseUrl}mods/{modId}/files/{fileId}";
 
     // The mod (project) object. Only it reports allowModDistribution and links.websiteUrl;
     // neither appears on any file response.
     public static string Mod(int modId) =>
-        $"mods/{modId}";
+        $"{BaseUrl}mods/{modId}";
 }

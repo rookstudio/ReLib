@@ -13,6 +13,9 @@ namespace ReLib.Mods.Import;
 /// </summary>
 public sealed class PackExtractionCore
 {
+    private const long MaxEntryBytes = 1024L * 1024 * 1024;
+    private const int MaxCompressionRatio = 1_000;
+
     private readonly HttpClient _http;
     private readonly int _maxRetries;
 
@@ -129,11 +132,20 @@ public sealed class PackExtractionCore
     /// entries resolving outside the instance directory are skipped and reported to
     /// <paramref name="warnings"/>.</summary>
     public List<string> ExtractOverrides(
-        string packPath, string instancePath, List<string>? warnings = null, CancellationToken ct = default)
-        => ExtractEntries(packPath, instancePath, warnings,
-            include: name => name.StartsWith("overrides/", StringComparison.OrdinalIgnoreCase),
-            relative: name => name["overrides/".Length..],
+        string packPath, string instancePath, List<string>? warnings = null,
+        string overridesRoot = "overrides", CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(overridesRoot);
+        var root = overridesRoot.Trim().Trim('/');
+        if (root.Length == 0)
+            root = "overrides";
+        root += "/";
+
+        return ExtractEntries(packPath, instancePath, warnings,
+            include: name => name.StartsWith(root, StringComparison.OrdinalIgnoreCase),
+            relative: name => name[root.Length..],
             ct: ct);
+    }
 
     /// <summary>Extract the known content directories (mods/, config/, …) from a pack ZIP
     /// into the instance directory. When <paramref name="contentRoot"/> is set (e.g.
@@ -180,7 +192,11 @@ public sealed class PackExtractionCore
         Func<string, bool> include, Func<string, string> relative, CancellationToken ct)
     {
         var extracted = new List<string>();
-        var fullBase = Path.GetFullPath(instancePath) + Path.DirectorySeparatorChar;
+        var fullBase = Path.TrimEndingDirectorySeparator(Path.GetFullPath(instancePath));
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        var fullBasePrefix = fullBase + Path.DirectorySeparatorChar;
 
         using var archive = ZipFile.OpenRead(packPath);
         foreach (var entry in archive.Entries)
@@ -196,11 +212,21 @@ public sealed class PackExtractionCore
             var targetPath = Path.Combine(instancePath, relativePath);
             var fullTarget = Path.GetFullPath(targetPath);
 
-            // Zip-slip guard: resolved path must stay under the instance directory
-            if (!fullTarget.StartsWith(fullBase, StringComparison.Ordinal))
+            // Zip-slip guard: resolved path must stay under the instance directory. Compare the
+            // normalized root (a trailing separator otherwise makes every child look outside)
+            // with the host's path comparison.
+            if (!fullTarget.StartsWith(fullBasePrefix, comparison))
             {
                 warnings?.Add($"Skipped '{entry.FullName}': resolves outside the instance directory.");
                 continue;
+            }
+
+            if (entry.Length > MaxEntryBytes
+                || (entry.CompressedLength > 0
+                    && entry.Length / entry.CompressedLength > MaxCompressionRatio))
+            {
+                throw new ModpackImportException(packPath,
+                    $"Archive entry '{entry.FullName}' exceeds the extraction limits.");
             }
 
             if (entry.Name.Length == 0)
@@ -210,7 +236,34 @@ public sealed class PackExtractionCore
             else
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(fullTarget)!);
-                entry.ExtractToFile(fullTarget, overwrite: true);
+                var temporary = fullTarget + $".{Guid.NewGuid():N}.tmp";
+                try
+                {
+                    using var source = entry.Open();
+                    using var destination = new FileStream(
+                        temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    var buffer = new byte[81920];
+                    long total = 0;
+                    int read;
+                    while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        total += read;
+                        if (total > entry.Length || total > MaxEntryBytes)
+                            throw new ModpackImportException(packPath,
+                                $"Archive entry '{entry.FullName}' expanded beyond its declared size.");
+                        destination.Write(buffer, 0, read);
+                    }
+                    if (total != entry.Length)
+                        throw new ModpackImportException(packPath,
+                            $"Archive entry '{entry.FullName}' size changed while extracting.");
+                    File.Move(temporary, fullTarget, overwrite: true);
+                }
+                catch
+                {
+                    try { File.Delete(temporary); } catch { /* best effort */ }
+                    throw;
+                }
                 extracted.Add(targetPath);
             }
         }

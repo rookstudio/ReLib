@@ -49,6 +49,11 @@ internal sealed class DependencyGraphResolver
         // Check for equals conflicts across all root components
         CheckForEqualsConflicts(rootComponents);
 
+        // Requirements are matched against roots from every branch, not only already-dequeued
+        // ones. Root order is the caller's business; a loader listed first must still see the
+        // game root's version when resolving a version-less helper such as Fabric intermediary.
+        var knownComponents = new List<MetaComponent>(rootComponents);
+
         var pending = new Queue<MetaComponent>();
         foreach (var component in rootComponents)
         {
@@ -101,12 +106,15 @@ internal sealed class DependencyGraphResolver
                         allRequires.Add((req, component));
                     }
 
-                    var match = RequirementMatcher.Match(req, index, resolved, _options.SuggestStrategy);
+                    var match = RequirementMatcher.Match(req, index, knownComponents, _options.SuggestStrategy);
                     if (match != null && !visited.Contains((match.Uid, match.Version)))
                     {
                         var nextComponent = await _source.GetComponentAsync(match.Uid, match.Version, ct).ConfigureAwait(false);
                         if (nextComponent != null)
+                        {
+                            knownComponents.Add(nextComponent);
                             pending.Enqueue(nextComponent);
+                        }
                     }
                 }
             }
@@ -116,12 +124,15 @@ internal sealed class DependencyGraphResolver
             {
                 foreach (var rec in component.Recommends)
                 {
-                    var match = RequirementMatcher.Match(rec, index, resolved, _options.SuggestStrategy);
+                    var match = RequirementMatcher.Match(rec, index, knownComponents, _options.SuggestStrategy);
                     if (match != null && !visited.Contains((match.Uid, match.Version)))
                     {
                         var nextComponent = await _source.GetComponentAsync(match.Uid, match.Version, ct).ConfigureAwait(false);
                         if (nextComponent != null)
+                        {
+                            knownComponents.Add(nextComponent);
                             pending.Enqueue(nextComponent);
+                        }
                     }
                 }
             }
@@ -135,7 +146,10 @@ internal sealed class DependencyGraphResolver
                     {
                         var nextComponent = await _source.GetComponentAsync(autoRef.Uid, autoRef.Version, ct).ConfigureAwait(false);
                         if (nextComponent != null)
+                        {
+                            knownComponents.Add(nextComponent);
                             pending.Enqueue(nextComponent);
+                        }
                     }
                 }
             }
@@ -157,6 +171,9 @@ internal sealed class DependencyGraphResolver
     private static void CheckForEqualsConflicts(IReadOnlyList<MetaComponent> rootComponents)
     {
         var equalsMap = new Dictionary<string, (string version, MetaComponent component)>();
+        var rootVersions = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var root in rootComponents)
+            rootVersions.TryAdd(root.Uid, root.Version);
 
         foreach (var component in rootComponents)
         {
@@ -165,6 +182,15 @@ internal sealed class DependencyGraphResolver
             foreach (var req in component.Requires)
             {
                 if (req.ExactVersion == null) continue;
+
+                // A requirement that pins a uid already present as a root must agree with that
+                // root, not just with other requirements. Otherwise the BFS silently fetches a
+                // second version of the same component and the merger receives both.
+                if (rootVersions.TryGetValue(req.Uid, out var rootVersion)
+                    && rootVersion != req.ExactVersion)
+                {
+                    throw new ResolutionConflictException(req.Uid, rootVersion, req.ExactVersion);
+                }
 
                 if (equalsMap.TryGetValue(req.Uid, out var existing))
                 {

@@ -9,7 +9,7 @@ public class CurseForgeEndpointsTests
     public void Search_ShouldBuildCorrectUrl()
     {
         var url = CurseForgeEndpoints.Search("jei", 10);
-        url.Should().Be("mods/search?gameId=432&searchFilter=jei&pageSize=10&index=0");
+        url.Should().Be("https://api.curseforge.com/v1/mods/search?gameId=432&searchFilter=jei&pageSize=10&index=0");
     }
 
     [Fact]
@@ -23,14 +23,14 @@ public class CurseForgeEndpointsTests
     public void ModFiles_ShouldBuildCorrectUrl()
     {
         var url = CurseForgeEndpoints.ModFiles(12345, 10);
-        url.Should().Be("mods/12345/files?pageSize=10&index=0");
+        url.Should().Be("https://api.curseforge.com/v1/mods/12345/files?pageSize=10&index=0");
     }
 
     [Fact]
     public void File_ShouldBuildCorrectUrl()
     {
         var url = CurseForgeEndpoints.File(12345, 67890);
-        url.Should().Be("mods/12345/files/67890");
+        url.Should().Be("https://api.curseforge.com/v1/mods/12345/files/67890");
     }
 
     [Fact]

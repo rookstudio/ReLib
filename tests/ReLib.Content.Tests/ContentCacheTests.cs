@@ -35,6 +35,31 @@ public sealed class ContentCacheTests
     }
 
     [Fact]
+    public async Task GetAsync_CorruptCachedEntry_IsRepairedFromSource()
+    {
+        var expected = "expected bytes"u8.ToArray();
+        var sha = Sha256(expected);
+        var handler = new MockHttpHandler();
+        var url = new Uri("http://cdn.test/repair.bin");
+        handler.Return(url.ToString(), expected);
+
+        var root = TempDir();
+        try
+        {
+            var cache = new ContentCache(root, new HttpClient(handler));
+            var artifact = new Artifact("repair.bin", sha, expected.Length, url);
+            var path = Path.Combine(root, sha[..2], sha);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(path, "corrupt");
+
+            var resolved = await cache.GetAsync(artifact);
+
+            File.ReadAllBytes(resolved).Should().BeEquivalentTo(expected);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
     public async Task GetAsync_CorruptDownload_ThrowsAndLeavesNoCacheEntry()
     {
         var expected = "expected bytes"u8.ToArray();

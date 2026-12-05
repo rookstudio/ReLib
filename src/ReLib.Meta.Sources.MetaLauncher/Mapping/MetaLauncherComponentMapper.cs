@@ -162,12 +162,17 @@ internal static class MetaLauncherComponentMapper
     private static List<LibraryEntry> MapLibraries(List<MetaLauncherLibraryJson>? entries)
     {
         if (entries == null) return [];
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var result = new List<LibraryEntry>();
         foreach (var lib in entries)
         {
-            if (lib.Name != null && seen.Add(lib.Name))
-                result.Add(MetaLauncherLibraryUrlResolver.Resolve(lib));
+            if (lib.Name == null) continue;
+
+            // Do not collapse duplicate names here. Meta-launcher publishes LWJGL 3.1.x-3.2.x
+            // as two entries with the same coordinate: the classpath jar and a second entry
+            // carrying `natives` + `downloads.classifiers`. The classpath/native key split in
+            // LibraryDeduplicator is what keeps both; dropping one before it sees them removed
+            // every native for 1.13-1.18.2.
+            result.Add(MetaLauncherLibraryUrlResolver.Resolve(lib));
         }
         return result;
     }

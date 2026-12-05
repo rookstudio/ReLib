@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using ReLib.Meta.Abstractions;
+using ReLib.Meta.Abstractions.Sourcing;
 using ReLib.Meta.Sources.MetaLauncher.Client;
 using ReLib.Meta.Sources.MetaLauncher.Json;
 using ReLib.Meta.Sources.MetaLauncher.Mapping;
@@ -96,6 +97,13 @@ public sealed class MetaLauncherSource : IMetaSource
             // verified metadata.
             return await _sidecar.EnrichAsync(component, ct).ConfigureAwait(false);
         }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            // A pruned or unpublished version is "not present", not a transport failure. The
+            // resolver relies on null to skip an optional branch; wrapping it made a missing
+            // dependency abort the whole resolve.
+            return null;
+        }
         catch (HttpRequestException ex)
         {
             throw new MetaSourceUnavailableException(uid, ex.Message, ex);
@@ -122,60 +130,69 @@ public sealed class MetaLauncherSource : IMetaSource
             return null;
         }
 
-        using var doc = JsonDocument.Parse(json);
-        var versions = doc.RootElement.GetProperty("versions");
-        var list = new List<MetaComponentRef>(versions.GetArrayLength());
-
-        foreach (var entry in versions.EnumerateArray())
+        List<MetaComponentRef> list;
+        try
         {
-            var versionStr = entry.GetProperty("version").GetString()!;
-            var type = entry.TryGetProperty("type", out var typeEl)
-                ? typeEl.GetString() ?? "release"
-                : "release";
-            var releaseTime = entry.TryGetProperty("releaseTime", out var timeEl)
-                ? timeEl.GetString()
-                : null;
-            var recommended = entry.TryGetProperty("recommended", out var recEl)
-                && recEl.GetBoolean();
+            using var doc = JsonDocument.Parse(json);
+            var versions = doc.RootElement.GetProperty("versions");
+            list = new List<MetaComponentRef>(versions.GetArrayLength());
 
-            // Loader index entries carry their target Minecraft version in the net.minecraft
-            // requirement (e.g. Forge 61.1.14 -> equals "1.21.11"). Surface it so consumers can
-            // filter loader versions by Minecraft version without fetching every component.
-            string? mcVersion = null;
-            string? mcVersionRange = null;
-            if (entry.TryGetProperty("requires", out var reqs) && reqs.ValueKind == JsonValueKind.Array)
+            foreach (var entry in versions.EnumerateArray())
             {
-                foreach (var req in reqs.EnumerateArray())
+                var versionStr = entry.GetProperty("version").GetString()!;
+                var type = entry.TryGetProperty("type", out var typeEl)
+                    ? typeEl.GetString() ?? "release"
+                    : "release";
+                var releaseTime = entry.TryGetProperty("releaseTime", out var timeEl)
+                    ? timeEl.GetString()
+                    : null;
+                var recommended = entry.TryGetProperty("recommended", out var recEl)
+                    && recEl.GetBoolean();
+
+                // Loader index entries carry their target Minecraft version in the net.minecraft
+                // requirement (e.g. Forge 61.1.14 -> equals "1.21.11"). Surface it so consumers can
+                // filter loader versions by Minecraft version without fetching every component.
+                string? mcVersion = null;
+                string? mcVersionRange = null;
+                if (entry.TryGetProperty("requires", out var reqs) && reqs.ValueKind == JsonValueKind.Array)
                 {
-                    var reqUid = req.TryGetProperty("uid", out var uidEl)
-                        ? uidEl.GetString()
-                        : null;
-                    if (reqUid != null && reqUid != WellKnownUids.Minecraft)
-                        continue;
+                    foreach (var req in reqs.EnumerateArray())
+                    {
+                        var reqUid = req.TryGetProperty("uid", out var uidEl)
+                            ? uidEl.GetString()
+                            : null;
+                        if (reqUid != null && reqUid != WellKnownUids.Minecraft)
+                            continue;
 
-                    if (req.TryGetProperty("equals", out var eqEl) && eqEl.GetString() is { } eq)
-                        mcVersion = eq;
-                    else if (req.TryGetProperty("suggests", out var suEl) && suEl.GetString() is { } su)
-                        mcVersion = su;
+                        if (req.TryGetProperty("equals", out var eqEl) && eqEl.GetString() is { } eq)
+                            mcVersion = eq;
+                        else if (req.TryGetProperty("suggests", out var suEl) && suEl.GetString() is { } su)
+                            mcVersion = su;
 
-                    if (req.TryGetProperty("compatible", out var coEl) && coEl.GetString() is { } co)
-                        mcVersionRange = co;
+                        if (req.TryGetProperty("compatible", out var coEl) && coEl.GetString() is { } co)
+                            mcVersionRange = co;
 
-                    break;
+                        break;
+                    }
                 }
-            }
 
-            list.Add(new MetaComponentRef
-            {
-                Uid = uid,
-                Version = versionStr,
-                Kind = MetaLauncherComponentMapper.DetermineKind(uid),
-                ReleaseType = type,
-                ReleaseTime = releaseTime,
-                Recommended = recommended,
-                McVersion = mcVersion,
-                McVersionRange = mcVersionRange,
-            });
+                list.Add(new MetaComponentRef
+                {
+                    Uid = uid,
+                    Version = versionStr,
+                    Name = $"{uid} {versionStr}",
+                    Kind = MetaLauncherComponentMapper.DetermineKind(uid),
+                    ReleaseType = type,
+                    ReleaseTime = releaseTime,
+                    Recommended = recommended,
+                    McVersion = mcVersion,
+                    McVersionRange = mcVersionRange,
+                });
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            throw new MalformedResponseException(uid, ex.Message, ex);
         }
 
         _indexCache[uid] = list;

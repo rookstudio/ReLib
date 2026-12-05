@@ -18,18 +18,18 @@ internal static class ModrinthEndpoints
         var facetsParam = facets.Count > 0
             ? $"&facets={Uri.EscapeDataString(System.Text.Json.JsonSerializer.Serialize(facets))}"
             : "";
-        return $"search?query={Uri.EscapeDataString(query)}&limit={limit}&offset={offset}{facetsParam}";
+        return $"{BaseUrl}search?query={Uri.EscapeDataString(query)}&limit={limit}&offset={offset}{facetsParam}";
     }
 
     public static string Project(string projectId) =>
-        $"project/{Uri.EscapeDataString(projectId)}";
+        $"{BaseUrl}project/{Uri.EscapeDataString(projectId)}";
 
     public static string ProjectVersions(string projectId) =>
-        $"project/{Uri.EscapeDataString(projectId)}/version";
+        $"{BaseUrl}project/{Uri.EscapeDataString(projectId)}/version";
 
     public static string Version(string versionId) =>
-        $"version/{Uri.EscapeDataString(versionId)}";
+        $"{BaseUrl}version/{Uri.EscapeDataString(versionId)}";
 
     public static string VersionFile(string hash, string algorithm = "sha1") =>
-        $"version_file/{hash}?algorithm={algorithm}";
+        $"{BaseUrl}version_file/{hash}?algorithm={algorithm}";
 }

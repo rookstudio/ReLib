@@ -25,6 +25,7 @@ namespace ReLib.Engine.Abstractions.Install
     public sealed class GameFileEntry : System.IEquatable<ReLib.Engine.Abstractions.Install.GameFileEntry>
     {
         public GameFileEntry() { }
+        public System.Collections.Generic.IReadOnlyList<string> FallbackUrls { get; init; }
         public string? Hash { get; init; }
         public ReLib.Engine.Abstractions.Install.FileHashAlgorithm HashAlgorithm { get; init; }
         public bool IsAlwaysStale { get; init; }
@@ -54,6 +55,7 @@ namespace ReLib.Engine.Abstractions.Install
         public InstallFile() { }
         public string? Digest { get; init; }
         public ReLib.Engine.Abstractions.Install.FileHashAlgorithm DigestAlgorithm { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> FallbackUrls { get; init; }
         public bool IsAlwaysStale { get; init; }
         public required string Name { get; init; }
         public required string RelativePath { get; init; }

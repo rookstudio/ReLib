@@ -27,9 +27,20 @@ public static class MavenCoordinate
             coordinate = coordinate[..at];
         }
 
+        if (!IsSafeSegment(extension, allowExtension: true))
+            throw new System.ArgumentException($"Invalid Maven extension: {extension}");
+
         var parts = coordinate.Split(':');
         if (parts.Length < 3)
             throw new System.ArgumentException($"Invalid Maven coordinate: {coordinate}");
+
+        if (!IsSafeSegment(parts[0], allowExtension: false)
+            || !IsSafeSegment(parts[1], allowExtension: false)
+            || !IsSafeSegment(parts[2], allowExtension: false)
+            || (parts.Length >= 4 && !IsSafeSegment(parts[3], allowExtension: false)))
+        {
+            throw new System.ArgumentException($"Unsafe Maven coordinate: {coordinate}");
+        }
 
         var group = parts[0].Replace('.', '/');
         var artifact = parts[1];
@@ -45,9 +56,21 @@ public static class MavenCoordinate
     public static string WithClassifier(string coordinate, string classifier)
     {
         System.ArgumentNullException.ThrowIfNull(coordinate);
+        System.ArgumentNullException.ThrowIfNull(classifier);
+        if (!IsSafeSegment(classifier, allowExtension: false))
+            throw new System.ArgumentException($"Unsafe Maven classifier: {classifier}");
+
         var parts = coordinate.Split(':');
         return parts.Length >= 3
             ? $"{parts[0]}:{parts[1]}:{parts[2]}:{classifier}"
             : $"{coordinate}:{classifier}";
     }
+
+    // Maven coordinates come from remote metadata. Slash, backslash, NUL and dot segments are
+    // never valid there and would let a coordinate steer a filesystem write outside its root.
+    private static bool IsSafeSegment(string segment, bool allowExtension) =>
+        segment.Length > 0
+        && segment is not "." and not ".."
+        && segment.IndexOfAny(['/', '\\', '\0']) < 0
+        && (allowExtension || segment.IndexOf('@', System.StringComparison.Ordinal) < 0);
 }

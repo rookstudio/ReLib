@@ -200,8 +200,27 @@ public sealed class MrPackImporter : IModpackImporter
         {
             try
             {
+                // The ZIP central directory's Length is attacker-controlled metadata. Read
+                // through a bounded buffer so a small declared length cannot hide a multi-GB
+                // deflate payload that JsonSerializer would otherwise buffer whole.
+                using var buffer = new MemoryStream();
+                var chunk = new byte[81920];
+                var total = 0L;
+                int read;
+                while ((read = await stream.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0)
+                {
+                    total += read;
+                    if (total > MaxManifestBytes)
+                        throw Invalid(packPath, "modrinth.index.json exceeds the manifest size limit.");
+                    await buffer.WriteAsync(chunk.AsMemory(0, read), ct).ConfigureAwait(false);
+                }
+
+                if (total != manifest.Length)
+                    throw Invalid(packPath, "modrinth.index.json size changed while reading.");
+
+                buffer.Position = 0;
                 return await JsonSerializer.DeserializeAsync<MrPackIndex>(
-                    stream, JsonOptions, ct).ConfigureAwait(false);
+                    buffer, JsonOptions, ct).ConfigureAwait(false);
             }
             catch (JsonException ex)
             {
@@ -225,6 +244,11 @@ public sealed class MrPackImporter : IModpackImporter
             var path = ValidateRelativePath(packPath, file.Path!, "manifest file");
             AddTarget(packPath, targets, path, $"manifest file '{file.Path}'");
             ValidateDownload(packPath, file, requireDownloadMirrors);
+
+            var environment = MapEnvironment(packPath, file.Environment);
+            if (environment.Client == ModpackSideRequirement.Unsupported)
+                continue; // server-only/plugin file: installing it into a client instance is wrong
+
             files.Add(new ModpackDownloadFile
             {
                 Path = path,
@@ -235,7 +259,7 @@ public sealed class MrPackImporter : IModpackImporter
                     Sha1 = NormalizeHash(packPath, file.Hashes!.Sha1, 40, "SHA-1"),
                     Sha512 = NormalizeHash(packPath, file.Hashes.Sha512, 128, "SHA-512"),
                 },
-                Environment = MapEnvironment(packPath, file.Environment),
+                Environment = environment,
             });
         }
 
@@ -380,7 +404,10 @@ public sealed class MrPackImporter : IModpackImporter
             try
             {
                 await _core.DownloadWithMirrorsAsync(file.Downloads, target, ct).ConfigureAwait(false);
-                return true;
+                if (await VerifyDownloadAsync(file, target, ct).ConfigureAwait(false))
+                    return true;
+                TryDelete(target);
+                return false;
             }
             catch (ModpackImportException)
             {
@@ -391,9 +418,13 @@ public sealed class MrPackImporter : IModpackImporter
         try
         {
             await _core.DownloadWithMirrorsAsync(file.Downloads, target, ct).ConfigureAwait(false);
+            if (!await VerifyDownloadAsync(file, target, ct).ConfigureAwait(false))
+                throw new ModpackImportException(target,
+                    $"Downloaded bytes do not match the declared hash for '{file.Path}'.");
         }
         catch (ModpackImportException)
         {
+            TryDelete(target);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             await File.WriteAllBytesAsync(target, [], ct).ConfigureAwait(false);
         }
@@ -608,10 +639,10 @@ public sealed class MrPackImporter : IModpackImporter
 
     private static ModpackFileEnvironment MapEnvironment(
         string packPath, MrPackEnvironment? environment) => new()
-    {
-        Client = ParseSide(packPath, environment?.Client ?? "required"),
-        Server = ParseSide(packPath, environment?.Server ?? "required"),
-    };
+        {
+            Client = ParseSide(packPath, environment?.Client ?? "required"),
+            Server = ParseSide(packPath, environment?.Server ?? "required"),
+        };
 
     private static ModpackSideRequirement ParseSide(string packPath, string value)
         => value.ToLowerInvariant() switch
@@ -681,11 +712,41 @@ public sealed class MrPackImporter : IModpackImporter
             throw new InvalidDataException("Archive entry size changed while applying the pack.");
     }
 
+    private static async Task<bool> VerifyDownloadAsync(
+        ModpackDownloadFile file, string target, CancellationToken ct)
+    {
+        if (!File.Exists(target))
+            return false;
+        if (file.Size > 0 && new FileInfo(target).Length != file.Size)
+            return false;
+        if (file.Hashes.Sha1 != null)
+        {
+            var actual = await PackExtractionCore.ComputeSha1Async(target, ct).ConfigureAwait(false);
+            if (!string.Equals(actual, file.Hashes.Sha1, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return true;
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { File.Delete(path); }
+        catch (IOException) { /* best effort */ }
+        catch (UnauthorizedAccessException) { /* best effort */ }
+    }
+
     private static string ConfinedTarget(string packPath, string instanceDir, string relativePath)
     {
-        var root = Path.GetFullPath(instanceDir);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(instanceDir));
         var target = Path.GetFullPath(Path.Combine(root, relativePath));
-        if (!target.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        var rootPrefix = Path.EndsInDirectorySeparator(root)
+            ? root
+            : root + Path.DirectorySeparatorChar;
+
+        if (!target.Equals(root, comparison) && !target.StartsWith(rootPrefix, comparison))
             throw Invalid(packPath, $"Path escapes instance directory: {Display(relativePath)}");
         return target;
     }

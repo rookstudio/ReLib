@@ -36,13 +36,37 @@ public sealed class GameFileExtractorNativesTests : IDisposable
     public async Task ExtractNativesAsync_ModernStandaloneClassifier_ExtractsNative()
     {
         var librariesDir = Path.Combine(_tempDir, "libraries");
-        var nativeName = $"org.lwjgl:lwjgl:3.3.3:natives-{Platform.OsName}";
+        var nativeName = $"org.lwjgl:lwjgl:3.3.3:{NativeClassifierSelection.ExpectedClassifier()}";
         var profile = new LaunchProfile
         {
             MainClass = "example.Main",
             Libraries =
             [
                 new LibraryEntry { Name = nativeName, Sha1 = new string('a', 40) },
+            ],
+        };
+        var nativePath = LibraryPathResolver.ResolveLocalPath(
+            new LibraryEntry { Name = nativeName }, librariesDir);
+        CreateNativeJar(nativePath, "nested/libsample.so");
+
+        await GameFileExtractor.ExtractNativesAsync(
+            profile, librariesDir, Path.Combine(_tempDir, "natives"), CancellationToken.None);
+
+        File.Exists(Path.Combine(_tempDir, "natives", "libsample.so")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ExtractNativesAsync_MetaLauncherEmbeddedClassifier_ExtractsNative()
+    {
+        var librariesDir = Path.Combine(_tempDir, "libraries");
+        var classifier = NativeClassifierSelection.ExpectedClassifier();
+        var nativeName = $"org.lwjgl:lwjgl-{classifier}:3.3.3";
+        var profile = new LaunchProfile
+        {
+            MainClass = "example.Main",
+            Libraries =
+            [
+                new LibraryEntry { Name = nativeName, Sha1 = new string('b', 40) },
             ],
         };
         var nativePath = LibraryPathResolver.ResolveLocalPath(

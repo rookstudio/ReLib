@@ -23,6 +23,10 @@ public sealed record GameFileEntry
     /// <summary>Download URL. Must be absolute.</summary>
     public required string Url { get; init; }
 
+    /// <summary>Alternate absolute URLs for the same bytes, tried on retry when the primary
+    /// fails. Empty when the publisher named only one source.</summary>
+    public IReadOnlyList<string> FallbackUrls { get; init; } = [];
+
     /// <summary>Expected hex digest, in the algorithm named by <see cref="HashAlgorithm"/>.
     /// Null = skip integrity verification.</summary>
     public string? Hash { get; init; }

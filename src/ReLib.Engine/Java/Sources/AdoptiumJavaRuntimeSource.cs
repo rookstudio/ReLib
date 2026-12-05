@@ -59,6 +59,7 @@ internal sealed class AdoptiumJavaRuntimeSource : IJavaRuntimeSource
                     + "has no SHA-256 digest.");
 
             var packageName = package.Name ?? $"java-{major}.tar.gz";
+            ValidatePackageName(packageName);
             var recipe = RecipeFor(packageName);
             var executable = OperatingSystem.IsWindows() ? "bin/java.exe" : "bin/java";
             var artifact = JavaRuntimePlanValidator.ValidateArtifact(new JavaRuntimeArtifact
@@ -137,6 +138,7 @@ internal sealed class AdoptiumJavaRuntimeSource : IJavaRuntimeSource
 
         var downloadUrl = asset.Binary.Package.Link;
         var packageName = asset.Binary.Package.Name ?? $"java-{majorVersion}.tar.gz";
+        ValidatePackageName(packageName);
 
         // 2. Create target directory for this installation
         var installDir = Path.Combine(paths.GetRuntimePath(), $"adoptium-java-{majorVersion}");
@@ -238,6 +240,19 @@ internal sealed class AdoptiumJavaRuntimeSource : IJavaRuntimeSource
 
         var assets = JsonSerializer.Deserialize<List<AdoptiumAsset>>(json, JsonOptions);
         return assets?.FirstOrDefault();
+    }
+
+    /// <summary>A package name comes from a provider response; it must be a single file name.
+    /// Accepting a separator would let a compromised API write the archive outside the runtime
+    /// directory before extraction even starts.</summary>
+    private static void ValidatePackageName(string packageName)
+    {
+        if (string.IsNullOrWhiteSpace(packageName)
+            || packageName is "." or ".."
+            || packageName.IndexOfAny(['/', '\\', '\0']) >= 0)
+        {
+            throw new InvalidDataException($"Unsafe Adoptium runtime package name: '{packageName}'.");
+        }
     }
 
     private static JavaRuntimeTreeRecipe RecipeFor(string packageName)

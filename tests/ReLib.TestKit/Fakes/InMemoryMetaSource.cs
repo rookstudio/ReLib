@@ -7,6 +7,8 @@ using ReLib.Meta.Abstractions.Sourcing;
 public sealed class InMemoryMetaSource : IMetaSource
 {
     private readonly Dictionary<(string uid, string version), MetaComponent> _components = new();
+    private readonly Dictionary<(string uid, string version), (string? McVersion, string? McVersionRange, bool Recommended)>
+        _indexMetadata = new();
 
     /// <summary>Adds or replaces a component by (uid, version).</summary>
     public void Add(MetaComponent component)
@@ -23,6 +25,13 @@ public sealed class InMemoryMetaSource : IMetaSource
 
     /// <summary>Removes all components.</summary>
     public void Clear() => _components.Clear();
+
+    /// <summary>Set the index-only constraint metadata a real source derives from a version's
+    /// requirements. The component model itself does not carry these fields.</summary>
+    public void SetIndexMetadata(
+        string uid, string version, string? mcVersion = null,
+        string? mcVersionRange = null, bool recommended = false)
+        => _indexMetadata[(uid, version)] = (mcVersion, mcVersionRange, recommended);
 
     /// <summary>Gets the index of all registered components.</summary>
     public Task<IReadOnlyList<MetaComponentRef>> GetIndexAsync(CancellationToken ct = default)

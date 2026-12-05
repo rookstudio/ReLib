@@ -7,6 +7,31 @@ Release notes are auto-generated from PRs and mirrored here.
 
 ## [Unreleased]
 
+- **Engine:** `GameFileEntry`/`InstallFile` now carry `FallbackUrls`; alternate Maven
+  repositories are tried after the primary instead of being silently dropped by path
+  deduplication. `DownloadRetryCount = 0` means exactly one attempt. Download and metadata-cache
+  temp files are unique per write, so concurrent launchers cannot truncate each other.
+- **Engine:** standalone native selection now uses the real classifier vocabulary
+  (`natives-macos-arm64`) and both metadata shapes (upstream four-part and meta-launcher
+  `artifact-natives-*`). Exactly one architecture variant is selected, native-only entries stay
+  off the classpath, and module-path libraries are included in the install plan.
+- **Engine/security:** Maven coordinates, asset keys, asset index ids, Java runtime file names and
+  Adoptium package names are confined before they reach the filesystem; malformed asset hashes are
+  rejected instead of becoming path segments.
+- **Metadata:** meta-launcher no longer drops same-coordinate jar+natives pairs; LiteLoader
+  repository URLs are treated as Maven bases; 404 components return null; root-order-independent
+  requirement matching and root/requirement version conflicts are enforced. Parse failures in
+  upstream loader indexes/components are typed `MalformedResponseException` so stale-cache fallback
+  can apply.
+- **Mods/import:** mrpack files marked `env.client = unsupported` are skipped, the manifest is read
+  through a bounded buffer, downloaded files are verified against declared hashes/sizes, and archive
+  extraction enforces size/ratio limits with atomic writes. MultiMC canonical loader uids and
+  CurseForge custom override roots are honored. Modrinth search no longer advertises a version
+  number as a file id; CurseForge MD5 is not exposed as SHA-256.
+- **Content/auth:** content downloads use response-header streaming, cache hits are hash-verified
+  and repaired, `ContentCache`/`ContentInstaller` dispose owned clients, and paths tolerate
+  trailing separators. Optional Ely.by skin failures and HTTP timeouts no longer fail authentication;
+  malformed profiles without a game UUID are rejected.
 - Hardened archive extraction against path traversal and made Java extraction cancellation-aware.
 - Aligned native-library paths and ReLib.Content package versioning with the shared contract.
 - Added strict typed authentication failures for cache-only and refresh-only modes.

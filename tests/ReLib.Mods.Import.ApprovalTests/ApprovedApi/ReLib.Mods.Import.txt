@@ -23,7 +23,7 @@ namespace ReLib.Mods.Import
         public PackExtractionCore(System.Net.Http.HttpClient http, int maxRetries = 3) { }
         public System.Threading.Tasks.Task DownloadFileAsync(string url, string targetPath, System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task DownloadWithMirrorsAsync(System.Collections.Generic.IReadOnlyList<string> urls, string targetPath, System.Threading.CancellationToken ct = default) { }
-        public System.Collections.Generic.List<string> ExtractOverrides(string packPath, string instancePath, System.Collections.Generic.List<string>? warnings = null, System.Threading.CancellationToken ct = default) { }
+        public System.Collections.Generic.List<string> ExtractOverrides(string packPath, string instancePath, System.Collections.Generic.List<string>? warnings = null, string overridesRoot = "overrides", System.Threading.CancellationToken ct = default) { }
         public System.Collections.Generic.List<string> ExtractRootContent(string packPath, string instanceDir, System.Collections.Generic.IReadOnlyCollection<string> excludedTopLevelDirs, System.Collections.Generic.List<string>? warnings = null, string? contentRoot = null, System.Threading.CancellationToken ct = default) { }
         public System.Collections.Generic.List<string> ExtractRootDirectories(string packPath, string instanceDir, System.Collections.Generic.IReadOnlyList<string> dirs, System.Collections.Generic.List<string>? warnings = null, string? contentRoot = null, System.Threading.CancellationToken ct = default) { }
         public static System.Threading.Tasks.Task<string> ComputeSha1Async(string path, System.Threading.CancellationToken ct = default) { }

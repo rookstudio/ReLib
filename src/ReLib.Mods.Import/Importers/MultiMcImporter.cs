@@ -176,9 +176,15 @@ public sealed class MultiMcImporter : IModpackImporter
                         && e.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
             .ToList();
 
-        var priority = new[] { "net.fabricmc", "net.neoforged", "net.minecraftforge", "net.quiltmc" };
+        var priority = new[]
+        {
+            ("net.fabricmc.fabric-loader", "fabric"),
+            ("net.neoforged", "neoforge"),
+            ("net.minecraftforge", "forge"),
+            ("org.quiltmc.quilt-loader", "quilt"),
+        };
 
-        foreach (var uid in priority)
+        foreach (var (uid, loader) in priority)
         {
             var match = patchEntries.Find(
                 e => Path.GetFileNameWithoutExtension(e.Name).Equals(uid, StringComparison.OrdinalIgnoreCase));
@@ -192,13 +198,18 @@ public sealed class MultiMcImporter : IModpackImporter
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
 
-            var name = root.TryGetProperty("name", out var nameEl) ? nameEl.GetString() : null;
-            if (name == null)
-                continue;
+            // Prism patch files carry the exact loader version in `version`; `name` is a display
+            // label, not a reliable "Loader-Version" string.
+            var version = root.TryGetProperty("version", out var versionEl)
+                ? versionEl.GetString()
+                : null;
+            if (string.IsNullOrWhiteSpace(version))
+            {
+                var name = root.TryGetProperty("name", out var nameEl) ? nameEl.GetString() : null;
+                version = ParseLoaderString(name).Version;
+            }
 
-            var (loader, version) = ParseLoaderString(name);
-            if (loader != "vanilla")
-                return (loader, version);
+            return (loader, version);
         }
 
         return ("vanilla", null);
@@ -283,7 +294,7 @@ public sealed class MultiMcImporter : IModpackImporter
                     loader = "forge";
                     loaderVersion = version;
                 }
-                else if (uid == "net.quiltmc")
+                else if (uid is "org.quiltmc.quilt-loader" or "net.quiltmc")
                 {
                     loader = "quilt";
                     loaderVersion = version;

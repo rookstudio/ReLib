@@ -223,10 +223,10 @@ public class GameFileExtractorLibrariesTests
 
         var entries = GameFileExtractor.ExtractLibrarySet([library], Paths).ToList();
 
-        entries.Should().HaveCount(2);
-        entries.Select(e => e.Path).Distinct().Should().ContainSingle(
-            "a fallback is the same file from another repo, so it lands on the same path");
-        entries[1].Url.Should().Be("https://mirror.invalid/maven/com/example/thing/1.0/thing-1.0.jar");
+        entries.Should().ContainSingle("an alternate repository is the same target, not a second file");
+        entries[0].Url.Should().Be("https://primary.invalid/maven/com/example/thing/1.0/thing-1.0.jar");
+        entries[0].FallbackUrls.Should().ContainSingle()
+            .Which.Should().Be("https://mirror.invalid/maven/com/example/thing/1.0/thing-1.0.jar");
     }
 
     // ===== Classifier resolution =====

@@ -25,8 +25,8 @@ public sealed class ModrinthModProvider : IModProvider, IDisposable
     };
 
     /// <summary>Create a Modrinth provider with a pre-configured HttpClient.</summary>
-    /// <param name="http">HttpClient. BaseAddress is set to https://api.modrinth.com/v2/ if not already set.
-    /// The caller retains ownership unless <paramref name="ownsClient"/> is true.</param>
+    /// <param name="http">HttpClient. Provider endpoints are absolute, so the caller's BaseAddress
+    /// is never modified; the caller retains ownership unless <paramref name="ownsClient"/> is true.</param>
     /// <param name="config">Optional configuration. Defaults are used when null.</param>
     /// <param name="ownsClient">If true, disposes the HttpClient on Dispose().</param>
     public ModrinthModProvider(HttpClient http, ReLibModsConfig? config = null, bool ownsClient = false)
@@ -35,8 +35,6 @@ public sealed class ModrinthModProvider : IModProvider, IDisposable
         _ownsClient = ownsClient;
         var cfg = config ?? new ReLibModsConfig();
         _core = new ModProviderCore(http, cfg, ModSource.Modrinth);
-        if (_http.BaseAddress == null)
-            _http.BaseAddress = new Uri(ModrinthEndpoints.BaseUrl);
         // The Modrinth API mandates a uniquely-identifying User-Agent; apply the
         // configured value when the injected client does not already set one.
         if (_http.DefaultRequestHeaders.UserAgent.Count == 0)
@@ -182,7 +180,9 @@ public sealed class ModrinthModProvider : IModProvider, IDisposable
             Source = ModSource.Modrinth,
             IconUrl = hit.IconUrl,
             LatestVersion = hit.LatestVersion,
-            LatestVersionId = hit.LatestVersion,
+            // latest_version is the human-readable version number, not the opaque version id
+            // accepted by GetFileAsync. The search hit carries only an unordered `versions` list.
+            LatestVersionId = null,
             Downloads = hit.Downloads,
             Categories = hit.Categories ?? [],
         };

@@ -128,6 +128,12 @@ public sealed class DeviceCodeFlowClient : IDeviceCodeFlowClient
             {
                 throw new MicrosoftAuthException("Device code expired");
             }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested
+                && !timeoutCts.Token.IsCancellationRequested)
+            {
+                // HttpClient.Timeout surfaces as TaskCanceledException. It is a transport
+                // failure, not the user cancelling: keep polling until the device code expires.
+            }
             catch (HttpRequestException)
             {
                 // Transient error — retry

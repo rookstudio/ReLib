@@ -79,7 +79,8 @@ internal sealed class ParallelGameInstaller : IGameInstaller
         var downloader = options?.MaxConcurrentDownloads ?? 0;
         if (downloader <= 0)
             downloader = _maxDownloader;
-        var retries = options?.DownloadRetryCount ?? _maxRetries;
+        // DownloadRetryCount = 0 means "one attempt, no retries", not "zero attempts".
+        var retries = Math.Max(1, options?.DownloadRetryCount ?? _maxRetries);
 
         _logger?.LogInformation("Installing {FileCount} files (checker={Checkers}, downloader={Downloaders}, retries={Retries})",
             totalFiles, checker, downloader, retries);
@@ -220,18 +221,24 @@ internal sealed class ParallelGameInstaller : IGameInstaller
         // the total by the chunk count and re-counted every intermediate byte total — any
         // real file larger than the 80 KB buffer reported inflated numbers on both counters.
         var totalRegistered = false;
+        var urls = new List<string>(1 + file.FallbackUrls.Count) { file.Url };
+        urls.AddRange(file.FallbackUrls.Where(url => !string.IsNullOrWhiteSpace(url)));
+        urls = urls.Distinct(StringComparer.Ordinal).ToList();
 
         for (int attempt = 1; attempt <= maxRetries; attempt++)
         {
+            // A process-private temp name: two launchers installing the same shared library
+            // must not truncate each other's in-flight file before the atomic move.
+            var tempPath = file.Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
+                var url = urls[(attempt - 1) % urls.Count];
                 using var response = await _http.GetAsync(
-                    file.Url, HttpCompletionOption.ResponseHeadersRead, ct)
+                    url, HttpCompletionOption.ResponseHeadersRead, ct)
                     .ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
 
                 var totalBytes = response.Content.Headers.ContentLength ?? file.Size;
-                var tempPath = file.Path + ".tmp";
 
                 if (totalBytes > 0 && !totalRegistered)
                 {
@@ -290,6 +297,12 @@ internal sealed class ParallelGameInstaller : IGameInstaller
             {
                 _logger?.LogWarning(ex, "Download attempt {Attempt}/{MaxRetries} failed for {FileName}: {ErrorMessage}",
                     attempt, maxRetries, file.Name, ex.Message);
+            }
+            finally
+            {
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); }
+                catch (IOException) { /* best effort */ }
+                catch (UnauthorizedAccessException) { /* best effort */ }
             }
         }
     }

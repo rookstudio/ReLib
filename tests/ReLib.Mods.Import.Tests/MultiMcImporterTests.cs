@@ -77,6 +77,24 @@ public class MultiMcImporterTests
         File.ReadAllText(Path.Combine(instance, "mods", "a.jar")).Should().Be("a");
     }
 
+    [Fact]
+    public async Task TryImportAsync_DetectsFabricFromCanonicalPatchUid()
+    {
+        var pack = CreateZip(
+            ("instance.cfg", "MinecraftVersion=1.20.1\nname=Pack\n"),
+            ("patches/net.fabricmc.fabric-loader.json",
+                """{ "uid": "net.fabricmc.fabric-loader", "version": "0.15.0", "name": "Fabric Loader" }"""),
+            ("minecraft/mods/a.jar", "a"));
+        var instance = NewTempDir();
+        var importer = new MultiMcImporter(new HttpClient());
+
+        var result = await importer.TryImportAsync(pack, instance);
+
+        result.Should().NotBeNull();
+        result!.Loader.Should().Be("fabric");
+        result.LoaderVersion.Should().Be("0.15.0");
+    }
+
     // ── Helpers ────────────────────────────────────────────────
 
     private static string CreateZip(params (string Path, string Content)[] entries)

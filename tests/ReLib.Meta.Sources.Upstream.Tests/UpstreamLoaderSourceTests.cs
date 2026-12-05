@@ -154,6 +154,20 @@ public class UpstreamLoaderSourceTests
         loaderVersion.Should().Be("0.24.0");
     }
 
+    [Theory]
+    [InlineData("0.15.11", "1.20.4-pre1")]
+    [InlineData("0.15.11-beta.1", "1.20.4")]
+    [InlineData("0.15.11", "24w14a")]
+    public void TryParseProfileId_RoundTripsHyphenatedVersions(string loader, string game)
+    {
+        var id = UpstreamLoaderSource.GetProfileId("fabric-loader-", loader, game);
+
+        UpstreamLoaderSource.TryParseProfileId("fabric-loader-", id, out var parsedGame, out var parsedLoader)
+            .Should().BeTrue();
+        parsedGame.Should().Be(game);
+        parsedLoader.Should().Be(loader);
+    }
+
     [Fact]
     public void TryParseProfileId_WrongPrefix_ReturnsFalse()
     {

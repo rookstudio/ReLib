@@ -110,6 +110,30 @@ public class AbstractionsTests
         malformed.Should().BeAssignableTo<MetaSourceException>();
     }
 
+    [Theory]
+    [InlineData("../escape:artifact:1.0")]
+    [InlineData("group:../artifact:1.0")]
+    [InlineData("group:artifact:../1.0")]
+    [InlineData("group:artifact:1.0:../classifier")]
+    [InlineData("group:artifact:1.0@../zip")]
+    public void MavenCoordinate_RejectsTraversalSegments(string coordinate)
+    {
+        var act = () => MavenCoordinate.ToRelativePath(coordinate);
+
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void MavenCoordinate_AcceptsRealCoordinates()
+    {
+        MavenCoordinate.ToRelativePath("net.minecraft:launchwrapper:1.12")
+            .Should().Be("net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar");
+        MavenCoordinate.ToRelativePath("org.lwjgl:lwjgl:3.3.3:natives-linux")
+            .Should().Be("org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar");
+        MavenCoordinate.ToRelativePath("de.oceanlabs.mcp:mcp_config:1.20.1@zip")
+            .Should().Be("de/oceanlabs/mcp/mcp_config/1.20.1/mcp_config-1.20.1.zip");
+    }
+
     [Fact]
     public void IMetaSource_Interface_Implemented()
     {

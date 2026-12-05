@@ -11,11 +11,17 @@ internal static class ContentPath
         if (Path.IsPathRooted(relativePath))
             throw new ArgumentException($"Content entry path must be relative: '{relativePath}'.", nameof(relativePath));
 
-        var root = Path.GetFullPath(gameDirectory);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(gameDirectory));
         var full = Path.GetFullPath(Path.Combine(root, relativePath));
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        var rootPrefix = Path.EndsInDirectorySeparator(root)
+            ? root
+            : root + Path.DirectorySeparatorChar;
 
-        if (!full.Equals(root, StringComparison.Ordinal)
-            && !full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        if (!full.Equals(root, comparison)
+            && !full.StartsWith(rootPrefix, comparison))
         {
             throw new ArgumentException($"Content entry path escapes the game directory: '{relativePath}'.", nameof(relativePath));
         }

@@ -115,6 +115,11 @@ internal static class RequirementMatcher
     private static bool McRangeContains(string range, string version)
     {
         var trimmed = range.Trim();
+        // A remote index entry can carry an empty or malformed constraint. Treat it as
+        // unconstrained rather than indexing past the end of the string.
+        if (trimmed.Length < 2)
+            return false;
+
         var inclusiveMin = trimmed[0] != '(';
         var inclusiveMax = trimmed[^1] != ')';
         var inner = trimmed[1..^1];

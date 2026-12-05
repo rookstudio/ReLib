@@ -181,6 +181,58 @@ public sealed class ParallelGameInstallerTests
     }
 
     [Fact]
+    public async Task DownloadRetryCount_Zero_MeansOneAttempt()
+    {
+        var payload = new byte[1024];
+        var (dir, hash) = MakeFixture(payload);
+        using var handler = new TrackingHandler(payload, TimeSpan.Zero, failFirstRequests: int.MaxValue);
+        using var http = new HttpClient(handler);
+        var installer = new ParallelGameInstaller(http);
+
+        try
+        {
+            var act = () => installer.InstallAsync([MakeFile(dir, hash, payload, 0)],
+                new InstallOptions { DownloadRetryCount = 0 });
+
+            await act.Should().ThrowAsync<HttpRequestException>();
+            handler.RequestCount.Should().Be(1);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task FallbackUrl_IsUsedWhenPrimaryFails()
+    {
+        var payload = new byte[2048];
+        var (dir, hash) = MakeFixture(payload);
+        using var handler = new TrackingHandler(payload, TimeSpan.Zero, failFirstRequests: 1);
+        using var http = new HttpClient(handler);
+        var installer = new ParallelGameInstaller(http);
+        var file = MakeFile(dir, hash, payload, 0) with
+        {
+            FallbackUrls = ["http://localhost/mirror/file0.jar"],
+        };
+
+        try
+        {
+            await installer.InstallAsync([file],
+                new InstallOptions { DownloadRetryCount = 2 });
+
+            handler.RequestCount.Should().Be(2);
+            File.Exists(file.Path).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task DownloadRetryCount_One_DoesNotRetry()
     {
         var payload = new byte[1024];

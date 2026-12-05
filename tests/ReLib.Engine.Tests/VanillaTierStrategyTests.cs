@@ -51,6 +51,32 @@ public class VanillaTierStrategyTests
         };
 
     [Fact]
+    public void Assemble_StandaloneNativeClassifiers_StayOffClasspath()
+    {
+        var profile = new LaunchProfile
+        {
+            MainClass = "net.minecraft.client.main.Main",
+            Tier = LaunchTier.Vanilla,
+            JvmArguments = [],
+            GameArguments = [],
+            Libraries =
+            [
+                LibraryEntry.FromDirectUrl("org.lwjgl:lwjgl:3.3.3", "https://example.invalid/lwjgl.jar"),
+                new LibraryEntry { Name = "org.lwjgl:lwjgl:3.3.3:natives-linux" },
+                new LibraryEntry { Name = "org.lwjgl:lwjgl-natives-linux:3.3.3" },
+            ],
+            ModuleLibraries = [],
+            Traits = new HashSet<string>(),
+        };
+
+        var invocation = new VanillaTierStrategy().Assemble(
+            profile, Context("/games/libraries"), [], []);
+
+        invocation.Classpath.Should().Contain("lwjgl-3.3.3.jar");
+        invocation.Classpath.Should().NotContain("natives-linux");
+    }
+
+    [Fact]
     public void Assemble_FabricMainClass_AddsMappingPathArg()
     {
         var libsDir = Path.Combine(Path.GetTempPath(), $"fabric-map-test-{Guid.NewGuid():N}");

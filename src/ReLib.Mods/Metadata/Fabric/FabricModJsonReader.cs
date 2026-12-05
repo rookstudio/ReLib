@@ -93,6 +93,10 @@ internal static class FabricModJsonReader
                 ArrayPool<char>.Shared.Return(rented);
             }
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch
         {
             return null;

@@ -3,6 +3,7 @@ using System.Text;
 using FluentAssertions;
 using ReLib.Engine.Abstractions.Install;
 using ReLib.Engine.Installer;
+using ReLib.Engine.Launch;
 using ReLib.Meta.Abstractions;
 using ReLib.Meta.Abstractions.Libraries;
 using ReLib.Meta.Abstractions.Profiles;
@@ -146,7 +147,7 @@ public class GameFileExtractorDescribeTests
         using var tmp = new TempDir();
         var gameDir = tmp.Path;
         var assetsDir = Path.Combine(gameDir, "assets");
-        var nativeName = $"org.lwjgl:lwjgl:3.3.3:natives-{Platform.OsName}";
+        var nativeName = $"org.lwjgl:lwjgl:3.3.3:{NativeClassifierSelection.ExpectedClassifier()}";
 
         var profile = new LaunchProfileBuilder()
             .WithLibraries(

@@ -5,16 +5,18 @@ namespace ReLib.Content;
 /// cache (copying the cached file into the target when absent or changed) and files
 /// directly (download → verify → publish into place, honoring the entry's conflict mode).
 /// </summary>
-public sealed class ContentInstaller : IContentInstaller
+public sealed class ContentInstaller : IContentInstaller, IDisposable
 {
     private readonly ContentCache _cache;
     private readonly HttpClient _http;
+    private readonly bool _ownsHttp;
 
     /// <param name="cache">The content-addressed cache used for artifacts.</param>
     /// <param name="http">HTTP client used for direct file downloads; omitted to let the installer own one.</param>
     public ContentInstaller(ContentCache cache, HttpClient? http = null)
     {
         _cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        _ownsHttp = http is null;
         _http = http ?? new HttpClient();
     }
 
@@ -56,6 +58,13 @@ public sealed class ContentInstaller : IContentInstaller
         }
     }
 
+    /// <summary>Release the HTTP client when this installer created it.</summary>
+    public void Dispose()
+    {
+        if (_ownsHttp)
+            _http.Dispose();
+    }
+
     private async Task InstallArtifactAsync(Artifact artifact, string target, CancellationToken ct)
     {
         // An already-matching target is left alone (idempotent re-install).
@@ -79,7 +88,8 @@ public sealed class ContentInstaller : IContentInstaller
         var tmpPath = target + $".download.{Guid.NewGuid():N}";
         try
         {
-            using (var response = await _http.GetAsync(file.DownloadUrl, ct).ConfigureAwait(false))
+            using (var response = await _http.GetAsync(
+                file.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
             {
                 response.EnsureSuccessStatusCode();
                 // The HTTP content stream is the one disposal here that can do real work

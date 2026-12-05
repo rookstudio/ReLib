@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ReLib.Engine;
 using ReLib.Meta.Abstractions.Profiles;
 
 namespace ReLib.Engine.Installer;
@@ -28,7 +29,8 @@ internal static class AssetLayoutResolver
             // Keyed by index id, not by version: the object list is a pure function of the index, so
             // every version sharing an index shares one materialised tree instead of copying ~1100
             // files per version.
-            AssetLayout.Virtual => Path.Combine(assetsDir, "virtual", assetIndexId ?? "legacy"),
+            AssetLayout.Virtual => SafePath.ResolveWithinRoot(
+                assetsDir, Path.Combine("virtual", assetIndexId ?? "legacy")),
             AssetLayout.MapToResources => Path.Combine(gameDir, "resources"),
             _ => assetsDir,
         };
@@ -37,7 +39,7 @@ internal static class AssetLayoutResolver
     public static string? IndexPath(string assetsDir, string? assetIndexId)
         => string.IsNullOrEmpty(assetIndexId)
             ? null
-            : Path.Combine(assetsDir, "indexes", $"{assetIndexId}.json");
+            : SafePath.ResolveWithinRoot(assetsDir, Path.Combine("indexes", $"{assetIndexId}.json"));
 
     /// <summary>Read just the two layout flags out of an asset index, or null when the file cannot
     /// be read — a missing or half-written index is a reason to fall back to the id, not to fail.</summary>

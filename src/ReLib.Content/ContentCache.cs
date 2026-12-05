@@ -9,9 +9,10 @@ namespace ReLib.Content;
 /// SHA-256 before being moved into the cache, so a corrupt or partial file is never cached.
 /// The cache manages artifacts only — <see cref="ContentFile"/>s are installed directly.
 /// </summary>
-public sealed class ContentCache
+public sealed class ContentCache : IDisposable
 {
     private readonly HttpClient _http;
+    private readonly bool _ownsHttp;
 
     /// <summary>Root of the cache directory (e.g. <c>cache/content</c>).</summary>
     public string RootDir { get; }
@@ -21,6 +22,7 @@ public sealed class ContentCache
     public ContentCache(string rootDir, HttpClient? http = null)
     {
         RootDir = rootDir ?? throw new ArgumentNullException(nameof(rootDir));
+        _ownsHttp = http is null;
         _http = http ?? new HttpClient();
     }
 
@@ -36,7 +38,17 @@ public sealed class ContentCache
 
         var path = CachePath(artifact.Sha256);
         if (File.Exists(path))
-            return path;
+        {
+            // The path is content-addressed, but a crash, a bad disk or an interrupted GC can
+            // still leave bytes that do not hash to their name. Reusing them would poison every
+            // pack that references this artifact, so verify before returning a cache hit.
+            if (await MatchesAsync(path, artifact.Sha256, ct).ConfigureAwait(false))
+                return path;
+
+            try { File.Delete(path); }
+            catch (IOException) { /* fall through to the download; the overwrite move may still work */ }
+            catch (UnauthorizedAccessException) { /* same */ }
+        }
 
         if (artifact.DownloadUrl is null)
             throw new InvalidOperationException(
@@ -48,7 +60,8 @@ public sealed class ContentCache
         var tmpPath = path + $".download.{Guid.NewGuid():N}";
         try
         {
-            using (var response = await _http.GetAsync(artifact.DownloadUrl, ct).ConfigureAwait(false))
+            using (var response = await _http.GetAsync(
+                artifact.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
             {
                 response.EnsureSuccessStatusCode();
                 // The HTTP content stream is the one disposal here that can do real work
@@ -93,6 +106,13 @@ public sealed class ContentCache
         if (!File.Exists(path)) return false;
         try { File.Delete(path); return true; }
         catch (IOException) { return false; }
+    }
+
+    /// <summary>Release the HTTP client when this cache created it.</summary>
+    public void Dispose()
+    {
+        if (_ownsHttp)
+            _http.Dispose();
     }
 
     /// <summary>Lists the SHA-256 keys currently present in the cache.</summary>

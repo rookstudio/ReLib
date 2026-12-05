@@ -137,6 +137,21 @@ public class MapperGoldenTests
     }
 
     [Fact]
+    public void Map_LwjglPair_PreservesJarAndNativesEntries()
+    {
+        var dto = Load("org.lwjgl3", "3.2.2");
+        var component = MetaLauncherComponentMapper.MapToComponent(dto);
+
+        var pair = component.Fragment!.Libraries
+            .Where(library => library.Name == "org.lwjgl:lwjgl-glfw:3.2.2")
+            .ToList();
+
+        pair.Should().HaveCount(2, "the classpath jar and its native payload share one coordinate");
+        pair.Should().Contain(library => library.Natives != null);
+        pair.Should().Contain(library => library.Url != null);
+    }
+
+    [Fact]
     public void Map_LiteLoader1_7_10_04_GoldenMatches()
     {
         var dto = Load("com.mumfrey.liteloader", "1.7.10_04");

@@ -77,6 +77,36 @@ public sealed class ContentInstallerTests
     }
 
     [Fact]
+    public async Task InstallAsync_GameDirectoryWithTrailingSeparator_StillInstalls()
+    {
+        var bytes = "pack file"u8.ToArray();
+        var handler = new MockHttpHandler();
+        handler.Return("http://cdn.test/config/trailing.toml", bytes);
+        var gameDir = TempDir() + Path.DirectorySeparatorChar;
+        var cacheDir = TempDir();
+
+        try
+        {
+            var installer = new ContentInstaller(
+                new ContentCache(cacheDir, new HttpClient(handler)), new HttpClient(handler));
+            var pack = new ContentPack("1.21.1", Artifacts: [], Files:
+            [
+                new ContentFile("config/trailing.toml", Sha256(bytes), bytes.Length,
+                    new Uri("http://cdn.test/config/trailing.toml")),
+            ]);
+
+            await installer.InstallAsync(pack, gameDir);
+
+            File.Exists(Path.Combine(gameDir, "config", "trailing.toml")).Should().BeTrue();
+        }
+        finally
+        {
+            Directory.Delete(Path.TrimEndingDirectorySeparator(gameDir), recursive: true);
+            Directory.Delete(cacheDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task InstallAsync_SkipIfExists_PreservesUserEdits()
     {
         var cfgBytes = "pack version"u8.ToArray();

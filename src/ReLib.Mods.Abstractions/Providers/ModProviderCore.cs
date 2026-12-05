@@ -106,8 +106,12 @@ public sealed class ModProviderCore
                 if (status is >= 200 and < 300)
                 {
                     var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-                    response = null; // stream is owned by the caller — don't dispose the response
-                    return stream;
+                    // The caller owns the returned stream, but it also owns the response's
+                    // connection. Wrap them together so disposing the stream releases both;
+                    // returning the bare content stream leaked the HttpResponseMessage.
+                    var owned = new ResponseOwningStream(stream, response);
+                    response = null;
+                    return owned;
                 }
 
                 // Permanent client error (except rate limiting) — fail fast
@@ -205,9 +209,10 @@ public sealed class ModProviderCore
                 // Non-transient client error (4xx except 429) — fail fast
                 if ((int)response.StatusCode is >= 400 and < 500 and not 429)
                 {
+                    var statusCode = (int)response.StatusCode;
                     var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                     response.Dispose();
-                    throw new ModProviderException(_source, $"HTTP {(int)response.StatusCode}: {body}", (int)response.StatusCode);
+                    throw new ModProviderException(_source, $"HTTP {statusCode}: {body}", statusCode);
                 }
 
                 // Transient (429, 5xx) — fall through to retry
@@ -238,6 +243,60 @@ public sealed class ModProviderCore
             }
 
             await Task.Delay(BackoffDelay(attempt), ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Pairs an HTTP content stream with its response so a caller disposing the returned
+    /// download stream also releases the connection.</summary>
+    private sealed class ResponseOwningStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly HttpResponseMessage _response;
+
+        public ResponseOwningStream(Stream inner, HttpResponseMessage response)
+        {
+            _inner = inner;
+            _response = response;
+        }
+
+        public override bool CanRead => _inner.CanRead;
+        public override bool CanSeek => _inner.CanSeek;
+        public override bool CanWrite => _inner.CanWrite;
+        public override long Length => _inner.Length;
+
+        public override long Position
+        {
+            get => _inner.Position;
+            set => _inner.Position = value;
+        }
+
+        public override void Flush() => _inner.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+        public override int Read(Span<byte> buffer) => _inner.Read(buffer);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+            => _inner.ReadAsync(buffer, ct);
+        public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
+        public override void SetLength(long value) => _inner.SetLength(value);
+        public override void Write(byte[] buffer, int offset, int count) => _inner.Write(buffer, offset, count);
+        public override void Write(ReadOnlySpan<byte> buffer) => _inner.Write(buffer);
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+            => _inner.WriteAsync(buffer, ct);
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _inner.Dispose();
+                _response.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            await _inner.DisposeAsync().ConfigureAwait(false);
+            _response.Dispose();
+            await base.DisposeAsync().ConfigureAwait(false);
         }
     }
 

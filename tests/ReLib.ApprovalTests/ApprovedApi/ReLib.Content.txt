@@ -6,10 +6,11 @@ namespace ReLib.Content
     {
         public Artifact(string Path, string Sha256, long Size, System.Uri? DownloadUrl) { }
     }
-    public sealed class ContentCache
+    public sealed class ContentCache : System.IDisposable
     {
         public ContentCache(string rootDir, System.Net.Http.HttpClient? http = null) { }
         public string RootDir { get; }
+        public void Dispose() { }
         public System.Threading.Tasks.Task<string> GetAsync(ReLib.Content.Artifact artifact, System.Threading.CancellationToken ct = default) { }
         public System.Collections.Generic.IEnumerable<string> ListShas() { }
         public bool Remove(string sha256) { }
@@ -41,9 +42,10 @@ namespace ReLib.Content
         public string? CurrentFileName { get; init; }
         public int TotalFiles { get; init; }
     }
-    public sealed class ContentInstaller : ReLib.Content.IContentInstaller
+    public sealed class ContentInstaller : ReLib.Content.IContentInstaller, System.IDisposable
     {
         public ContentInstaller(ReLib.Content.ContentCache cache, System.Net.Http.HttpClient? http = null) { }
+        public void Dispose() { }
         public System.Threading.Tasks.Task InstallAsync(ReLib.Content.ContentPack pack, string gameDirectory, System.IProgress<ReLib.Content.ContentInstallProgress>? progress = null, System.Threading.CancellationToken ct = default) { }
     }
     public sealed class ContentPack : System.IEquatable<ReLib.Content.ContentPack>

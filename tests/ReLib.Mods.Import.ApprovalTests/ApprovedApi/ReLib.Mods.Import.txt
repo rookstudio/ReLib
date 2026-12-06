@@ -18,6 +18,11 @@ namespace ReLib.Mods.Import
         public int ProjectId { get; }
         public ReLib.Mods.Import.CurseForgeImportBlockReason Reason { get; }
     }
+    public static class ModpackInspector
+    {
+        public static System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ModpackInspection?> InspectAsync(string packPath, System.Threading.CancellationToken ct = default) { }
+        public static System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ModpackInspection?> InspectAsync(string packPath, ReLib.Mods.Abstractions.Models.ImportPackFormat format, System.Threading.CancellationToken ct = default) { }
+    }
     public sealed class PackExtractionCore
     {
         public PackExtractionCore(System.Net.Http.HttpClient http, int maxRetries = 3) { }
@@ -67,6 +72,7 @@ namespace ReLib.Mods.Import.Importers
     {
         public MultiMcImporter(System.Net.Http.HttpClient http) { }
         public ReLib.Mods.Abstractions.Models.ImportPackFormat? Format { get; }
+        public System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ModpackInspection?> InspectAsync(string packPath, System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ImportResult?> TryImportAsync(string packPath, string instanceDir, System.IProgress<double>? progress = null, System.Threading.CancellationToken ct = default) { }
     }
     public sealed class TechnicImporter : ReLib.Mods.Import.Importers.IModpackImporter
@@ -115,6 +121,7 @@ namespace ReLib.Mods.Import.Models
     {
         public ModpackFileHashes() { }
         public string? Sha1 { get; init; }
+        public string? Sha256 { get; init; }
         public string? Sha512 { get; init; }
     }
     public sealed class ModpackInspection : System.IEquatable<ReLib.Mods.Import.Models.ModpackInspection>
@@ -132,6 +139,7 @@ namespace ReLib.Mods.Import.Models
     public sealed class ModpackOverrideFile : System.IEquatable<ReLib.Mods.Import.Models.ModpackOverrideFile>
     {
         public ModpackOverrideFile() { }
+        public string? ArchiveEntry { get; init; }
         public required ReLib.Mods.Import.Models.ModpackFileHashes Hashes { get; init; }
         public required string Path { get; init; }
         public required long Size { get; init; }

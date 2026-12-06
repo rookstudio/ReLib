@@ -10,10 +10,15 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
 {
     private readonly Dictionary<string, (int Status, string Body)> _responses = new();
     private readonly List<Uri> _requests = [];
+    private readonly List<string?> _apiKeys = [];
 
     /// <summary>Every URI this handler was asked for, in order. Lets a test assert that a
     /// code path made no request at all (e.g. never reached for a mod artifact).</summary>
     public IReadOnlyList<Uri> Requests => _requests;
+
+    /// <summary>The <c>X-Api-Key</c> value each request carried, in order; null when it carried
+    /// none. A credential must never ride a CDN download.</summary>
+    public IReadOnlyList<string?> ApiKeys => _apiKeys;
 
     public void When(Uri url, int status, string jsonBody)
     {
@@ -30,6 +35,9 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
     {
         if (request.RequestUri != null)
             _requests.Add(request.RequestUri);
+        _apiKeys.Add(request.Headers.TryGetValues("X-Api-Key", out var keys)
+            ? keys.FirstOrDefault()
+            : null);
 
         var path = request.RequestUri?.AbsolutePath ?? "";
 

@@ -94,6 +94,13 @@ public sealed record ModpackDownloadFile
 
     /// <summary>Client and server applicability.</summary>
     public required ModpackFileEnvironment Environment { get; init; }
+
+    /// <summary>The provider's project id when the format names files by a provider pair (a
+    /// CurseForge pack's <c>projectID</c>), so an export can name the same file again.</summary>
+    public string? ProviderProjectId { get; init; }
+
+    /// <summary>The provider's file id paired with <see cref="ProviderProjectId"/>.</summary>
+    public string? ProviderVersionId { get; init; }
 }
 
 /// <summary>A file embedded in the modpack archive.</summary>

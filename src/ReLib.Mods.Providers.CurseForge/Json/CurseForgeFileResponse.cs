@@ -37,8 +37,20 @@ internal sealed record CurseForgeFileData
     [JsonPropertyName("hashes")]
     public IReadOnlyList<CurseForgeHash>? Hashes { get; init; }
 
+    [JsonPropertyName("dependencies")]
+    public IReadOnlyList<CurseForgeFileDependencyData>? Dependencies { get; init; }
+
     [JsonPropertyName("releaseType")]
     public int ReleaseType { get; init; }
+}
+
+internal sealed record CurseForgeFileDependencyData
+{
+    [JsonPropertyName("modId")]
+    public int ModId { get; init; }
+
+    [JsonPropertyName("relationType")]
+    public int RelationType { get; init; }
 }
 
 internal sealed record CurseForgeHash

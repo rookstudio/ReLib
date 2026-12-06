@@ -31,6 +31,9 @@ internal sealed record CurseForgeModData
     [JsonPropertyName("logo")]
     public CurseForgeLogo? Logo { get; init; }
 
+    [JsonPropertyName("classId")]
+    public int? ClassId { get; init; }
+
     [JsonPropertyName("downloadCount")]
     public double DownloadCount { get; init; }
 

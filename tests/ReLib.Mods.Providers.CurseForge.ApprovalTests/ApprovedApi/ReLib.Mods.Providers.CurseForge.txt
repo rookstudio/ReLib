@@ -21,14 +21,40 @@ namespace ReLib.Mods.Providers.CurseForge
         public string ProjectId { get; }
         public ReLib.Mods.Providers.CurseForge.CurseForgeDistributionBlockReason Reason { get; }
     }
+    public sealed class CurseForgeFileDependency : System.IEquatable<ReLib.Mods.Providers.CurseForge.CurseForgeFileDependency>
+    {
+        public CurseForgeFileDependency(int ProjectId, int RelationType) { }
+        public int ProjectId { get; init; }
+        public int RelationType { get; init; }
+    }
+    public sealed class CurseForgeFileMetadata : System.IEquatable<ReLib.Mods.Providers.CurseForge.CurseForgeFileMetadata>
+    {
+        public CurseForgeFileMetadata() { }
+        public int? ClassId { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Mods.Providers.CurseForge.CurseForgeFileDependency> Dependencies { get; init; }
+        public required string DisplayName { get; init; }
+        public string? DownloadUrl { get; init; }
+        public required long ExactSize { get; init; }
+        public required int FileId { get; init; }
+        public required string FileName { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> GameVersions { get; init; }
+        public required System.Collections.Generic.IReadOnlyDictionary<string, string> Hashes { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> Loaders { get; init; }
+        public required int ProjectId { get; init; }
+        public string? ProvenanceUrl { get; init; }
+        public System.DateTime PublishedAt { get; init; }
+    }
     public sealed class CurseForgeModProvider : ReLib.Mods.Abstractions.Providers.IModProvider, System.IDisposable
     {
         public CurseForgeModProvider(string apiKey, ReLib.Mods.Abstractions.ReLibModsConfig? config = null) { }
-        public CurseForgeModProvider(System.Net.Http.HttpClient http, ReLib.Mods.Abstractions.ReLibModsConfig? config = null, bool ownsClient = false) { }
+        public CurseForgeModProvider(string apiKey, System.Net.Http.HttpClient http, ReLib.Mods.Abstractions.ReLibModsConfig? config = null) { }
+        public CurseForgeModProvider(System.Net.Http.HttpClient http, ReLib.Mods.Abstractions.ReLibModsConfig? config = null, bool ownsClient = false, string? apiKey = null) { }
         public ReLib.Mods.Abstractions.Models.ModSource Source { get; }
         public System.Threading.Tasks.Task<bool?> CheckForUpdateAsync(ReLib.Mods.Abstractions.Models.Mod mod, System.Threading.CancellationToken ct = default) { }
         public void Dispose() { }
         public System.Threading.Tasks.Task<ReLib.Mods.Abstractions.Models.Mod?> GetFileAsync(string projectId, string fileId, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<ReLib.Mods.Providers.CurseForge.CurseForgeFileMetadata?> GetFileMetadataAsync(int projectId, int fileId, System.Threading.CancellationToken ct = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Mods.Providers.CurseForge.CurseForgeFileMetadata>> GetFileMetadataListAsync(int projectId, System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<ReLib.Mods.Abstractions.Models.Mod?> GetLatestVersionAsync(string projectId, string mcVersion, string? loader, System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ReLib.Mods.Abstractions.Models.ModVersionCandidate>> GetVersionsAsync(string projectId, System.Threading.CancellationToken ct = default) { }
         public System.Threading.Tasks.Task<System.IO.Stream> OpenDownloadStreamAsync(ReLib.Mods.Abstractions.Models.Mod mod, System.Threading.CancellationToken ct = default) { }

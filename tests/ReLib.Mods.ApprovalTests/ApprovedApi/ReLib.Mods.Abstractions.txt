@@ -157,7 +157,7 @@ namespace ReLib.Mods.Abstractions.Providers
     }
     public sealed class ModProviderCore
     {
-        public ModProviderCore(System.Net.Http.HttpClient http, ReLib.Mods.Abstractions.ReLibModsConfig config, ReLib.Mods.Abstractions.Models.ModSource source) { }
+        public ModProviderCore(System.Net.Http.HttpClient http, ReLib.Mods.Abstractions.ReLibModsConfig config, ReLib.Mods.Abstractions.Models.ModSource source, System.Action<System.Net.Http.HttpRequestMessage>? configureApiRequest = null) { }
         public System.Threading.Tasks.Task<T?> GetJsonAsync<T>(string url, System.Text.Json.JsonSerializerOptions jsonOptions, System.Threading.CancellationToken ct = default)
             where T :  class { }
         public System.Threading.Tasks.Task<System.IO.Stream> OpenDownloadStreamAsync(ReLib.Mods.Abstractions.Models.Mod mod, System.Threading.CancellationToken ct = default) { }

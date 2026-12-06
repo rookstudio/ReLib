@@ -21,23 +21,31 @@ public sealed class CurseForgeModProvider : IModProvider, IDisposable
     private readonly HttpClient _http;
     private readonly ModProviderCore _core;
     private readonly bool _ownsClient;
+    private readonly string? _apiKey;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
     };
 
-    /// <summary>Create a CurseForge provider with a pre-configured HttpClient (must have X-Api-Key set).</summary>
-    /// <param name="http">HttpClient. Must have the <c>X-Api-Key</c> header set. Provider endpoints
-    /// are absolute, so the caller's BaseAddress is never modified; the caller retains ownership
-    /// unless <paramref name="ownsClient"/> is true.</param>
+    /// <summary>Create a CurseForge provider with a pre-configured HttpClient.</summary>
+    /// <param name="http">HttpClient. Provider endpoints are absolute, so the caller's BaseAddress
+    /// is never modified; the caller retains ownership unless <paramref name="ownsClient"/> is true.
+    /// Supply <paramref name="apiKey"/> to add <c>X-Api-Key</c> per request instead of mutating a
+    /// shared client's default headers; a key pre-set on the client remains supported.</param>
     /// <param name="config">Optional configuration.</param>
     /// <param name="ownsClient">If true, disposes the HttpClient on Dispose().</param>
-    public CurseForgeModProvider(HttpClient http, ReLibModsConfig? config = null, bool ownsClient = false)
+    /// <param name="apiKey">Optional API key applied to API requests only, never to downloads.</param>
+    public CurseForgeModProvider(
+        HttpClient http,
+        ReLibModsConfig? config = null,
+        bool ownsClient = false,
+        string? apiKey = null)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _ownsClient = ownsClient;
+        _apiKey = apiKey;
         var cfg = config ?? new ReLibModsConfig();
-        _core = new ModProviderCore(http, cfg, ModSource.CurseForge);
+        _core = new ModProviderCore(http, cfg, ModSource.CurseForge, ApplyApiKey);
         // The core adds the configured User-Agent per request when the caller's client does
         // not already set one. Do not mutate the shared client here.
     }
@@ -46,8 +54,28 @@ public sealed class CurseForgeModProvider : IModProvider, IDisposable
     /// <param name="apiKey">CurseForge API key. See https://docs.curseforge.com/.</param>
     /// <param name="config">Optional configuration.</param>
     public CurseForgeModProvider(string apiKey, ReLibModsConfig? config = null)
-        : this(CreateHttpClient(apiKey), config, ownsClient: true)
+        : this(CreateHttpClient(apiKey), config, ownsClient: true, apiKey: apiKey)
     {
+    }
+
+    /// <summary>Create a CurseForge provider over a caller-owned HttpClient, adding the API key
+    /// per API request so a shared transport never carries it to another host.</summary>
+    /// <param name="apiKey">CurseForge API key. See https://docs.curseforge.com/.</param>
+    /// <param name="http">HttpClient the caller retains and disposes.</param>
+    /// <param name="config">Optional configuration.</param>
+    public CurseForgeModProvider(string apiKey, HttpClient http, ReLibModsConfig? config = null)
+        : this(http, config, ownsClient: false, apiKey: apiKey)
+    {
+    }
+
+    private void ApplyApiKey(HttpRequestMessage request)
+    {
+        // Respect a key the caller already put on the client or the request; the per-request
+        // path exists for a shared transport that must not carry the credential by default.
+        if (!string.IsNullOrWhiteSpace(_apiKey) &&
+            !_http.DefaultRequestHeaders.Contains("X-Api-Key") &&
+            !request.Headers.Contains("X-Api-Key"))
+            request.Headers.TryAddWithoutValidation("X-Api-Key", _apiKey);
     }
 
     /// <inheritdoc/>
@@ -85,7 +113,8 @@ public sealed class CurseForgeModProvider : IModProvider, IDisposable
 
         try
         {
-            return await FetchAllFilesAsync(modId, ct).ConfigureAwait(false);
+            var files = await FetchAllFileDataAsync(modId, ct).ConfigureAwait(false);
+            return files.Select(MapCandidate).ToList().AsReadOnly();
         }
         catch (ModProviderException ex) when (ex.HttpStatusCode == 404)
         {
@@ -147,6 +176,67 @@ public sealed class CurseForgeModProvider : IModProvider, IDisposable
         return MapCandidateToMod(candidate, projectId);
     }
 
+    /// <summary>Reads one file's canonical metadata, including exact size, published digests, the
+    /// owning project's class id and declared dependencies. Returns null when the file does not
+    /// exist; a file whose author withheld third-party distribution is returned with a null
+    /// <see cref="CurseForgeFileMetadata.DownloadUrl"/> so the caller decides its own refusal.</summary>
+    /// <param name="projectId">The owning project's numeric id.</param>
+    /// <param name="fileId">The file's numeric id.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<CurseForgeFileMetadata?> GetFileMetadataAsync(
+        int projectId, int fileId, CancellationToken ct = default)
+    {
+        EnsureApiKeyConfigured();
+
+        CurseForgeFileData? file;
+        try
+        {
+            file = await FetchFileDataAsync(projectId, fileId, ct).ConfigureAwait(false);
+        }
+        catch (ModProviderException ex) when (ex.HttpStatusCode == 404)
+        {
+            return null;
+        }
+        if (file is null)
+            return null;
+
+        var project = await TryGetModAsync(projectId, ct).ConfigureAwait(false);
+        return MapFileMetadata(file, project);
+    }
+
+    /// <summary>Reads every published file of a project as canonical metadata, newest first.
+    /// Unknown projects return an empty list.</summary>
+    /// <param name="projectId">The project's numeric id.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<IReadOnlyList<CurseForgeFileMetadata>> GetFileMetadataListAsync(
+        int projectId, CancellationToken ct = default)
+    {
+        EnsureApiKeyConfigured();
+
+        List<CurseForgeFileData> files;
+        try
+        {
+            files = await FetchAllFileDataAsync(projectId, ct).ConfigureAwait(false);
+        }
+        catch (ModProviderException ex) when (ex.HttpStatusCode == 404)
+        {
+            return [];
+        }
+
+        // The class id lives on the project, not on a file. One best-effort read enriches every
+        // file; a failed read leaves it null and the consumer falls back to the mods directory.
+        var project = await TryGetModAsync(projectId, ct).ConfigureAwait(false);
+        return files.Select(file => MapFileMetadata(file, project)).ToList().AsReadOnly();
+    }
+
+    private async Task<CurseForgeFileData?> FetchFileDataAsync(
+        int projectId, int fileId, CancellationToken ct)
+    {
+        var body = await _core.GetJsonAsync<CurseForgeFileResponse>(
+            CurseForgeEndpoints.File(projectId, fileId), JsonOptions, ct).ConfigureAwait(false);
+        return body?.Data;
+    }
+
     /// <inheritdoc/>
     public Task<Stream> OpenDownloadStreamAsync(Mod mod, CancellationToken ct = default)
         => _core.OpenDownloadStreamAsync(mod, ct);
@@ -165,7 +255,8 @@ public sealed class CurseForgeModProvider : IModProvider, IDisposable
         List<ModVersionCandidate> candidates;
         try
         {
-            candidates = await FetchAllFilesAsync(modId, ct).ConfigureAwait(false);
+            var files = await FetchAllFileDataAsync(modId, ct).ConfigureAwait(false);
+            candidates = files.Select(MapCandidate).ToList();
         }
         catch (ModProviderException ex) when (ex.HttpStatusCode == 404)
         {
@@ -187,7 +278,8 @@ public sealed class CurseForgeModProvider : IModProvider, IDisposable
 
     private void EnsureApiKeyConfigured()
     {
-        if (!_http.DefaultRequestHeaders.TryGetValues("X-Api-Key", out _))
+        if (string.IsNullOrWhiteSpace(_apiKey) &&
+            !_http.DefaultRequestHeaders.TryGetValues("X-Api-Key", out _))
             throw new InvalidOperationException("CurseForge API key not configured");
     }
 
@@ -298,11 +390,9 @@ public sealed class CurseForgeModProvider : IModProvider, IDisposable
 
     private static ModVersionCandidate MapCandidate(CurseForgeFileData file)
     {
-        var sha1 = file.Hashes?.FirstOrDefault(h => h.Algo == 1)?.Value;
-        // CurseForge's algo 2 is MD5, not SHA-256. Exposing a 32-hex MD5 digest under the
-        // Sha256 field would make every later verification fail; only accept a 64-hex value if
-        // the API ever starts publishing SHA-256 under that id.
-        var sha256 = file.Hashes?.FirstOrDefault(h => h.Algo == 2 && h.Value.Length == 64)?.Value;
+        var hashes = MapHashes(file.Hashes);
+        hashes.TryGetValue("sha1", out var sha1);
+        hashes.TryGetValue("sha256", out var sha256);
 
         // Loader names appear as entries in gameVersions ("Forge", "Fabric", ...) —
         // extract them so the loader filter in SelectLatest actually applies.
@@ -326,12 +416,74 @@ public sealed class CurseForgeModProvider : IModProvider, IDisposable
         };
     }
 
+    private static CurseForgeFileMetadata MapFileMetadata(
+        CurseForgeFileData file, CurseForgeModData? project)
+    {
+        var facets = file.GameVersions ?? [];
+        var loaders = facets
+            .Where(IsLoaderFacet)
+            .Select(facet => facet.ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToList()
+            .AsReadOnly();
+        var gameVersions = facets
+            .Where(facet => !IsLoaderFacet(facet))
+            .Distinct(StringComparer.Ordinal)
+            .ToList()
+            .AsReadOnly();
+
+        return new CurseForgeFileMetadata
+        {
+            ProjectId = file.ModId,
+            FileId = file.Id,
+            FileName = file.FileName,
+            DisplayName = file.DisplayName,
+            ExactSize = file.FileLength,
+            Hashes = MapHashes(file.Hashes),
+            DownloadUrl = file.DownloadUrl,
+            ProvenanceUrl = CurseForgeEndpoints.File(file.ModId, file.Id),
+            ClassId = project?.ClassId,
+            GameVersions = gameVersions,
+            Loaders = loaders,
+            Dependencies = (file.Dependencies ?? [])
+                .Select(dependency => new CurseForgeFileDependency(
+                    dependency.ModId, dependency.RelationType))
+                .ToList()
+                .AsReadOnly(),
+            PublishedAt = file.FileDate,
+        };
+    }
+
+    private static IReadOnlyDictionary<string, string> MapHashes(
+        IReadOnlyList<CurseForgeHash>? hashes)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        var sha1 = hashes?.FirstOrDefault(h =>
+            h.Algo == 1 && !string.IsNullOrWhiteSpace(h.Value));
+        if (sha1 is not null)
+            result["sha1"] = sha1.Value.ToLowerInvariant();
+
+        // CurseForge's algo 2 is MD5, not SHA-256. Exposing a 32-hex MD5 digest under the
+        // Sha256 key would make every later verification fail; only accept a 64-hex value if
+        // the API ever starts publishing SHA-256 under that id.
+        var sha256 = hashes?.FirstOrDefault(h =>
+            h.Algo == 2 && h.Value.Length == 64);
+        if (sha256 is not null)
+            result["sha256"] = sha256.Value.ToLowerInvariant();
+
+        return result;
+    }
+
+    private static bool IsLoaderFacet(string facet)
+        => KnownLoaderNames.Contains(facet.ToLowerInvariant(), StringComparer.Ordinal);
+
     /// <summary>Fetch every file page of a project. Files are returned newest-first by the
     /// API; a single page can miss the newest match for projects with many files.</summary>
-    private async Task<List<ModVersionCandidate>> FetchAllFilesAsync(int modId, CancellationToken ct)
+    private async Task<List<CurseForgeFileData>> FetchAllFileDataAsync(
+        int modId, CancellationToken ct)
     {
         const int pageSize = 50;
-        var candidates = new List<ModVersionCandidate>();
+        var files = new List<CurseForgeFileData>();
 
         // The API refuses index+pageSize > 10000; CurseForgeEndpoints clamps offset there.
         // For projects with >=10000 files the offset stops advancing and a full page is
@@ -353,12 +505,12 @@ public sealed class CurseForgeModProvider : IModProvider, IDisposable
                 break; // No progress — offset is pinned at the index cap.
             lastPageFirst = pageFirst;
 
-            candidates.AddRange(body.Data.Select(MapCandidate));
+            files.AddRange(body.Data);
             if (body.Data.Count < pageSize)
                 break; // Last page
         }
 
-        return candidates;
+        return files;
     }
 
     /// <summary>Map a resolved candidate onto a <see cref="Mod"/>. Callers must have passed

@@ -51,6 +51,23 @@ namespace ReLib.Mods.Import.Importers
         public ReLib.Mods.Abstractions.Models.ImportPackFormat? Format { get; }
         public System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ImportResult?> TryImportAsync(string packPath, string instanceDir, System.IProgress<double>? progress = null, System.Threading.CancellationToken ct = default) { }
     }
+    public static class CurseForgePackInspector
+    {
+        public static System.Threading.Tasks.Task<ReLib.Mods.Import.Models.ModpackInspection?> InspectAsync(string packPath, ReLib.Mods.Import.Importers.ICurseForgeFileResolver resolver, System.Threading.CancellationToken ct = default) { }
+    }
+    public sealed class CurseForgeResolvedFile : System.IEquatable<ReLib.Mods.Import.Importers.CurseForgeResolvedFile>
+    {
+        public CurseForgeResolvedFile() { }
+        public int? ClassId { get; init; }
+        public required string DownloadUrl { get; init; }
+        public required long ExactSize { get; init; }
+        public required string FileName { get; init; }
+        public required System.Collections.Generic.IReadOnlyDictionary<string, string> Hashes { get; init; }
+    }
+    public interface ICurseForgeFileResolver
+    {
+        System.Threading.Tasks.Task<ReLib.Mods.Import.Importers.CurseForgeResolvedFile?> ResolveAsync(int projectId, int fileId, System.Threading.CancellationToken ct = default);
+    }
     public interface IModpackImporter
     {
         ReLib.Mods.Abstractions.Models.ImportPackFormat? Format { get; }
@@ -109,6 +126,8 @@ namespace ReLib.Mods.Import.Models
         public required ReLib.Mods.Import.Models.ModpackFileEnvironment Environment { get; init; }
         public required ReLib.Mods.Import.Models.ModpackFileHashes Hashes { get; init; }
         public required string Path { get; init; }
+        public string? ProviderProjectId { get; init; }
+        public string? ProviderVersionId { get; init; }
         public required long Size { get; init; }
     }
     public sealed class ModpackFileEnvironment : System.IEquatable<ReLib.Mods.Import.Models.ModpackFileEnvironment>

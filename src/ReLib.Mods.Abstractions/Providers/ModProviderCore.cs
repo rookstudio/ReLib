@@ -18,15 +18,24 @@ public sealed class ModProviderCore
     private readonly ModSource _source;
     private readonly SearchCache? _cache;
     private readonly string? _requestUserAgent;
+    private readonly Action<HttpRequestMessage>? _configureApiRequest;
 
     /// <param name="http">HttpClient used for all provider API calls and downloads.</param>
     /// <param name="config">Mods configuration.</param>
     /// <param name="source">The provider source this core serves.</param>
-    public ModProviderCore(HttpClient http, ReLibModsConfig config, ModSource source)
+    /// <param name="configureApiRequest">Optional per-request configuration for API calls (for
+    /// example an API key that must not become a default header on a shared client). Downloads are
+    /// deliberately not configured: a credential for an API host must never ride a CDN request.</param>
+    public ModProviderCore(
+        HttpClient http,
+        ReLibModsConfig config,
+        ModSource source,
+        Action<HttpRequestMessage>? configureApiRequest = null)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _source = source;
+        _configureApiRequest = configureApiRequest;
         // Never mutate a caller-owned HttpClient's default headers. If the client already
         // identifies itself, keep that identity; otherwise add the configured one per request.
         _requestUserAgent = http.DefaultRequestHeaders.UserAgent.Count == 0
@@ -43,8 +52,9 @@ public sealed class ModProviderCore
         where T : class
     {
         using var response = await SendWithRetryAsync(
-            () => new HttpRequestMessage(HttpMethod.Get, url), _config.ApiTimeoutSeconds, ct)
-            .ConfigureAwait(false);
+            () => ConfigureApiRequest(new HttpRequestMessage(HttpMethod.Get, url)),
+            _config.ApiTimeoutSeconds,
+            ct).ConfigureAwait(false);
 
         // Disposing the response releases the connection; without it every successful API
         // call leaks an HttpResponseMessage until finalization.
@@ -190,6 +200,12 @@ public sealed class ModProviderCore
     }
 
     // ── Retry ──────────────────────────────────────────────────
+
+    private HttpRequestMessage ConfigureApiRequest(HttpRequestMessage request)
+    {
+        _configureApiRequest?.Invoke(request);
+        return request;
+    }
 
     private void ApplyUserAgent(HttpRequestMessage request)
     {

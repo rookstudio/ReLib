@@ -82,7 +82,11 @@ moved here.
   (mrpack, MultiMC, CurseForge, Technic).
 - **Pure pack inspection** — `ModpackInspector` reads mrpack and Prism/MultiMC archives without
   writes or HTTP, returning component roots, remote downloads, exact archive entries and digests
-  for a launcher that applies files through its own storage layer.
+  for a launcher that applies files through its own storage layer. `CurseForgePackInspector` does
+  the same for a CurseForge pack through a caller-supplied keyed file resolver.
+- **CurseForge file metadata** — `CurseForgeModProvider.GetFileMetadataAsync` returns exact size,
+  digests, dependency edges, class id and provenance, so a launcher does not need a second
+  CurseForge JSON parser.
 
 ## Install
 

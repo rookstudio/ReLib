@@ -7,6 +7,12 @@ Release notes are auto-generated from PRs and mirrored here.
 
 ## [Unreleased]
 
+- **Mods/CurseForge:** `CurseForgeModProvider` now exposes `CurseForgeFileMetadata` through
+  `GetFileMetadataAsync`/`GetFileMetadataListAsync`: exact size, SHA-1/SHA-256, dependency edges,
+  the owning project's class id and provenance. The API key can be supplied per API request without
+  mutating a shared client. `CurseForgePackInspector` reads a CurseForge pack through an
+  `ICurseForgeFileResolver`, places each file by class id, and stages the manifest's override root
+  with the same archive guards as the other formats.
 - **Metadata/Mojang:** `MojangUpstreamSource` now verifies each version JSON against the SHA-1 its
   manifest published, bounds every metadata document before parsing, recommends the release channel
   rather than only the latest release, and refuses a version with no main class, a library with no

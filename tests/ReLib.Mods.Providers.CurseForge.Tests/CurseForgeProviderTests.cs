@@ -70,6 +70,89 @@ public class CurseForgeProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task GetFileMetadataAsync_ReturnsExactSizeClassIdHashesAndDependencies()
+    {
+        var sha1 = new string('a', 40);
+        var sha256 = new string('b', 64);
+        var fileJson = """
+            {"data":{
+              "id":456,"modId":123,"displayName":"JEI","fileName":"jei.jar",
+              "fileLength":1234,"downloadUrl":"https://cdn.example/jei.jar",
+              "fileDate":"2024-01-01T00:00:00Z",
+              "gameVersions":["1.20.1","Forge"],
+              "hashes":[
+                {"value":"SHA1","algo":1},
+                {"value":"SHA256","algo":2},
+                {"value":"ffffffffffffffffffffffffffffffff","algo":2}
+              ],
+              "dependencies":[{"modId":111,"relationType":3}]
+            }}
+            """
+            .Replace("SHA1", sha1, StringComparison.Ordinal)
+            .Replace("SHA256", sha256, StringComparison.Ordinal);
+        _handler.WhenPath($"{V1}/mods/123/files/456", 200, fileJson);
+        _handler.WhenPath($"{V1}/mods/123", 200, """
+            {"data":{"id":123,"name":"JEI","slug":"jei","summary":"","classId":12}}
+            """);
+
+        var metadata = await _provider.GetFileMetadataAsync(123, 456);
+
+        metadata.Should().NotBeNull();
+        metadata!.ProjectId.Should().Be(123);
+        metadata.FileId.Should().Be(456);
+        metadata.FileName.Should().Be("jei.jar");
+        metadata.ExactSize.Should().Be(1234);
+        metadata.ClassId.Should().Be(12);
+        metadata.DownloadUrl.Should().Be("https://cdn.example/jei.jar");
+        metadata.ProvenanceUrl.Should().Contain("/v1/mods/123/files/456");
+        metadata.Hashes["sha1"].Should().Be(sha1);
+        metadata.Hashes["sha256"].Should().Be(sha256);
+        metadata.GameVersions.Should().Equal("1.20.1");
+        metadata.Loaders.Should().Equal("forge");
+        metadata.Dependencies.Should().ContainSingle()
+            .Which.Should().Be(new CurseForgeFileDependency(111, 3));
+    }
+
+    [Fact]
+    public async Task GetFileMetadataListAsync_MapsEveryPageFile()
+    {
+        _handler.WhenPath($"{V1}/mods/123/files", 200, """
+            {"data":[{
+              "id":456,"modId":123,"displayName":"JEI","fileName":"jei.jar",
+              "fileLength":10,"downloadUrl":"https://cdn.example/jei.jar",
+              "hashes":[{"value":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","algo":1}]
+            }]}
+            """);
+        _handler.WhenPath($"{V1}/mods/123", 200, """
+            {"data":{"id":123,"name":"JEI","slug":"jei","summary":"","classId":6}}
+            """);
+
+        var files = await _provider.GetFileMetadataListAsync(123);
+
+        files.Should().ContainSingle();
+        files[0].ClassId.Should().Be(6);
+        files[0].Hashes["sha1"].Should().Be(new string('a', 40));
+    }
+
+    [Fact]
+    public async Task PerRequestApiKey_IsAppliedWithoutMutatingTheSharedClient()
+    {
+        _handler.WhenPath($"{V1}/mods/search", 200, """
+            {"data":[{"id":1,"name":"A","slug":"a","summary":"","isAvailable":true}]}
+            """);
+        var http = new HttpClient(_handler) { BaseAddress = new Uri("https://api.curseforge.com/v1/") };
+        http.DefaultRequestHeaders.Contains("X-Api-Key").Should().BeFalse();
+        using var provider = new CurseForgeModProvider(
+            "key-123", http, new ReLibModsConfig { EnableSearchCache = false });
+
+        await provider.SearchAsync("a");
+
+        _handler.ApiKeys.Should().Contain("key-123");
+        http.DefaultRequestHeaders.Contains("X-Api-Key").Should().BeFalse(
+            "the key rides API requests, not the shared transport");
+    }
+
+    [Fact]
     public void CanHandle_ShouldCheckSource()
     {
         var curseMod = new Mod { Id = "curseforge:123", Name = "t", FileName = "t.jar", Source = ModSource.CurseForge };

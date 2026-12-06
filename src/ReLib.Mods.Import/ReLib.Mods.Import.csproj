@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../ReLib.Mods.Abstractions/ReLib.Mods.Abstractions.csproj" />
+    <ProjectReference Include="../ReLib.Mods.Providers.CurseForge/ReLib.Mods.Providers.CurseForge.csproj" />
   </ItemGroup>
   <ItemGroup>
   </ItemGroup>

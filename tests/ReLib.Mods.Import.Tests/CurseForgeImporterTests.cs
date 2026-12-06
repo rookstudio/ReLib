@@ -55,7 +55,13 @@ public sealed class CurseForgeImporterTests : IDisposable
         const string downloadUrl = "https://cdn.example/allowed.jar";
         var handler = new StubHandler();
         handler.AddJson(apiUrl,
-            """{"data":{"fileName":"allowed.jar","downloadUrl":"https://cdn.example/allowed.jar"}}""");
+            """
+            {"data":{"id":12345678,"modId":42,"displayName":"allowed.jar",
+              "fileName":"allowed.jar","fileLength":4,
+              "downloadUrl":"https://cdn.example/allowed.jar",
+              "fileDate":"2024-01-01T00:00:00Z",
+              "hashes":[{"value":"fb467bb25be45fcf0c84c03ce5801abd5a28c1fd","algo":1}]}}
+            """);
         handler.AddBytes(downloadUrl, [0x50, 0x4B, 0x03, 0x04]);
         var importer = new CurseForgeImporter(new HttpClient(handler), "test-key");
         var instance = InstanceDir();
@@ -77,14 +83,19 @@ public sealed class CurseForgeImporterTests : IDisposable
     {
         const string apiUrl = "https://api.curseforge.com/v1/mods/42/files/12345678";
         var handler = new StubHandler();
-        handler.AddJson(apiUrl, """{"data":{"fileName":"blocked.jar","downloadUrl":null}}""");
+        handler.AddJson(apiUrl,
+            """
+            {"data":{"id":12345678,"modId":42,"displayName":"blocked.jar",
+              "fileName":"blocked.jar","fileLength":0,"downloadUrl":null,
+              "hashes":[]}}
+            """);
         var importer = new CurseForgeImporter(new HttpClient(handler), "test-key");
 
         var act = () => importer.TryImportAsync(CreatePack(), InstanceDir());
 
         var error = await act.Should().ThrowAsync<CurseForgeImportBlockedException>();
         error.Which.Reason.Should().Be(CurseForgeImportBlockReason.NoDownloadUrl);
-        handler.Requests.Should().ContainSingle().Which.Should().Be(apiUrl);
+        handler.Requests.Should().Contain(apiUrl);
         handler.Requests.Should().NotContain(url => url.Contains("forgecdn.net", StringComparison.Ordinal));
     }
 
@@ -94,7 +105,13 @@ public sealed class CurseForgeImporterTests : IDisposable
         var pack = CreatePack(includeSecondFile: true);
         var handler = new StubHandler();
         handler.AddJson("https://api.curseforge.com/v1/mods/42/files/12345678",
-            """{"data":{"fileName":"first.jar","downloadUrl":"https://cdn.example/first.jar"}}""");
+            """
+            {"data":{"id":12345678,"modId":42,"displayName":"first.jar",
+              "fileName":"first.jar","fileLength":3,
+              "downloadUrl":"https://cdn.example/first.jar",
+              "fileDate":"2024-01-01T00:00:00Z",
+              "hashes":[{"value":"7037807198c22a7d2b0807371d763779a84fdfcf","algo":1}]}}
+            """);
         handler.AddBytes("https://cdn.example/first.jar", [1, 2, 3]);
         handler.AddStatus("https://api.curseforge.com/v1/mods/43/files/87654321", HttpStatusCode.BadGateway);
         var importer = new CurseForgeImporter(new HttpClient(handler), "test-key");
@@ -102,7 +119,7 @@ public sealed class CurseForgeImporterTests : IDisposable
 
         var act = () => importer.TryImportAsync(pack, instance);
 
-        await act.Should().ThrowAsync<HttpRequestException>();
+        await act.Should().ThrowAsync<ModpackImportException>();
         File.Exists(Path.Combine(instance, "mods", "first.jar")).Should().BeFalse();
     }
 

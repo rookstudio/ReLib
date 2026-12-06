@@ -2,12 +2,109 @@ using System.IO.Compression;
 using System.Net;
 using System.Text;
 using FluentAssertions;
+using ReLib.Mods.Abstractions;
+using ReLib.Mods.Abstractions.Models;
 using ReLib.Mods.Import.Importers;
 
 namespace ReLib.Mods.Import.Tests;
 
 public class MultiMcImporterTests
 {
+    [Fact]
+    public async Task Inspect_MapsComponentsToRootsAndStagesGameFilesAsOverrides()
+    {
+        var pack = CreateZip(
+            ("instance.cfg", "name=My Pack\n"),
+            ("mmc-pack.json",
+                """
+                { "formatVersion": 1, "components": [
+                    { "uid": "net.minecraft", "version": "1.20.1" },
+                    { "uid": "org.lwjgl3", "version": "3.3.1" },
+                    { "uid": "net.fabricmc.fabric-loader", "version": "0.15.11" }
+                ] }
+                """),
+            (".minecraft/mods/sodium.jar", "jar-bytes"),
+            (".minecraft/config/sodium.properties", "mixin=on"));
+
+        var inspection = await new MultiMcImporter(new HttpClient()).InspectAsync(pack);
+
+        inspection.Should().NotBeNull();
+        inspection!.Format.Should().Be(ImportPackFormat.MultiMc);
+        inspection.Name.Should().Be("My Pack");
+        inspection.VersionId.Should().Be("1");
+        inspection.Roots.Select(root => (root.Uid, root.Version)).Should().Equal(
+            ("net.minecraft", "1.20.1"), ("net.fabricmc.fabric-loader", "0.15.11"));
+        inspection.Files.Should().BeEmpty("a Prism instance declares no remote downloads");
+        inspection.Overrides.Select(item => item.Path)
+            .Should().BeEquivalentTo("mods/sodium.jar", "config/sodium.properties");
+        var mod = inspection.Overrides.Single(item => item.Path == "mods/sodium.jar");
+        mod.ArchiveEntry.Should().Be(".minecraft/mods/sodium.jar");
+        mod.Size.Should().Be(Encoding.UTF8.GetByteCount("jar-bytes"));
+        mod.Hashes.Sha512.Should().HaveLength(128);
+        mod.Hashes.Sha256.Should().HaveLength(64);
+    }
+
+    [Fact]
+    public async Task Inspect_AcceptsTheDotlessMinecraftDirectorySpelling()
+    {
+        var pack = CreateZip(
+            ("mmc-pack.json",
+                """
+                { "formatVersion": 1, "components": [
+                    { "uid": "net.minecraft", "version": "1.20.1" } ] }
+                """),
+            ("minecraft/options.txt", "fov:70"));
+
+        var inspection = await new MultiMcImporter(new HttpClient()).InspectAsync(pack);
+
+        inspection.Should().NotBeNull();
+        inspection!.Overrides.Should().ContainSingle()
+            .Which.ArchiveEntry.Should().Be("minecraft/options.txt");
+    }
+
+    [Fact]
+    public async Task Inspect_ReturnsNullForAnArchiveWithoutAComponentIndex()
+    {
+        var pack = CreateZip((".minecraft/options.txt", "x"));
+
+        var inspection = await new MultiMcImporter(new HttpClient()).InspectAsync(pack);
+
+        inspection.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Inspect_RejectsAnInstanceWithoutAMinecraftComponent()
+    {
+        var pack = CreateZip(
+            ("mmc-pack.json",
+                """
+                { "formatVersion": 1, "components": [
+                    { "uid": "net.fabricmc.fabric-loader", "version": "0.15.11" } ] }
+                """));
+
+        var act = () => new MultiMcImporter(new HttpClient()).InspectAsync(pack);
+
+        await act.Should().ThrowAsync<ModpackImportException>()
+            .WithMessage("*Minecraft version*");
+    }
+
+    [Fact]
+    public async Task Inspector_DetectsAndInspectsByMarkerFile()
+    {
+        var pack = CreateZip(
+            ("mmc-pack.json",
+                """
+                { "formatVersion": 1, "components": [
+                    { "uid": "net.minecraft", "version": "1.20.1" } ] }
+                """),
+            ("minecraft/options.txt", "fov:70"));
+
+        var inspection = await ModpackInspector.InspectAsync(pack);
+
+        inspection.Should().NotBeNull();
+        inspection!.Format.Should().Be(ImportPackFormat.MultiMc);
+    }
+
     [Fact]
     public async Task TryImportAsync_ExtractsContentFromMinecraftFolder()
     {

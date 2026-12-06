@@ -1,5 +1,9 @@
+using System.Globalization;
 using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using ReLib.Mods.Abstractions;
 using ReLib.Mods.Abstractions.Models;
 using ReLib.Mods.Import.Models;
@@ -22,6 +26,393 @@ public sealed class MultiMcImporter : IModpackImporter
     public MultiMcImporter(HttpClient http)
     {
         _core = new PackExtractionCore(http ?? throw new ArgumentNullException(nameof(http)));
+    }
+
+    private const string ComponentIndex = "mmc-pack.json";
+    private const string InstanceConfig = "instance.cfg";
+    private const long MaxArchiveBytes = 8L * 1024 * 1024 * 1024;
+    private const long MaxTotalBytes = 1L * 1024 * 1024 * 1024;
+    private const long MaxEntryBytes = 256L * 1024 * 1024;
+    private const long MaxManifestBytes = 8L * 1024 * 1024;
+    private const int MaxArchiveEntries = 8_192;
+    private const int MaxCompressionRatio = 1_000;
+    private const string MinecraftUid = "net.minecraft";
+
+    // Prism's component uids for the game and the loaders this ecosystem installs. Every other
+    // uid (org.lwjgl3, net.fabricmc.intermediary, org.quiltmc.hashed, …) is an auto-managed
+    // dependency the engine derives from a loader root, so it is not pinned here.
+    private static readonly IReadOnlySet<string> LoaderUids = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "net.fabricmc.fabric-loader",
+        "org.quiltmc.quilt-loader",
+        "net.minecraftforge",
+        "net.neoforged",
+        "com.mumfrey.liteloader",
+    };
+
+    // The two spellings Prism and MultiMC have used for the instance's game directory inside an
+    // export. A file under either is a game file to stage as an override.
+    private static readonly string[] GameRoots = ["minecraft/", ".minecraft/"];
+
+    /// <summary>Inspects a Prism/MultiMC export without downloading or writing anything. A Prism
+    /// instance carries no download manifest: its component list names the game and loader roots,
+    /// and every file under its game directory becomes an override described by its own digest.
+    /// Returns null when the archive is not a Prism/MultiMC export this inspector understands.</summary>
+    public Task<ModpackInspection?> InspectAsync(
+        string packPath, CancellationToken ct = default) => InspectFileAsync(packPath, ct);
+
+    /// <summary>Pure inspection entry point, usable without the legacy download client.</summary>
+    internal static async Task<ModpackInspection?> InspectFileAsync(
+        string packPath, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packPath);
+        ct.ThrowIfCancellationRequested();
+        if (!File.Exists(packPath))
+            throw Invalid(packPath, "File not found.");
+
+        var info = new FileInfo(packPath);
+        if (info.Length > MaxArchiveBytes)
+            throw Invalid(packPath, $"Archive exceeds the {MaxArchiveBytes} byte size limit.");
+
+        ZipArchive? archive = null;
+        try
+        {
+            archive = await ZipFile.OpenReadAsync(packPath, ct).ConfigureAwait(false);
+            var indexEntry = archive.GetEntry(ComponentIndex);
+            if (indexEntry is null)
+                return null; // not a Prism/MultiMC export this inspector understands
+
+            await ValidateEntriesAsync(packPath, archive, ct).ConfigureAwait(false);
+            var index = await ReadIndexAsync(packPath, indexEntry, ct).ConfigureAwait(false);
+            var roots = BuildRoots(packPath, index.Components);
+            var name = await ReadInstanceNameAsync(packPath, archive, ct).ConfigureAwait(false)
+                ?? "Prism Instance";
+            var overrides = await CollectOverridesAsync(packPath, archive, ct).ConfigureAwait(false);
+
+            return new ModpackInspection
+            {
+                Format = ImportPackFormat.MultiMc,
+                Name = name,
+                // Prism's format version stands in for a pack version the export never publishes.
+                VersionId = index.FormatVersion.ToString(CultureInfo.InvariantCulture),
+                InstanceId = PackExtractionCore.Slugify(name),
+                Roots = roots,
+                // A Prism instance declares no remote downloads: every file it carries is staged.
+                Files = [],
+                Overrides = overrides,
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (ModpackImportException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or JsonException
+                                   or OverflowException or NotSupportedException)
+        {
+            throw new ModpackImportException(
+                packPath, $"Invalid Prism/MultiMC archive: {ex.Message}", ex);
+        }
+        finally
+        {
+            if (archive != null)
+                await archive.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static async Task ValidateEntriesAsync(
+        string packPath, ZipArchive archive, CancellationToken ct)
+    {
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        long total = 0;
+        var count = 0;
+        foreach (var entry in archive.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (++count > MaxArchiveEntries)
+                throw Invalid(packPath, $"The archive has more than {MaxArchiveEntries} entries.");
+
+            var path = ValidateArchivePath(packPath, entry.FullName);
+            ValidateEntryType(packPath, entry);
+            ValidateEntryBounds(packPath, entry);
+            total = checked(total + entry.Length);
+            if (total > MaxTotalBytes)
+                throw Invalid(packPath, $"Archive expands beyond the {MaxTotalBytes} byte total limit.");
+
+            var key = IsDirectory(entry) ? path[..^1] : path;
+            if (!names.TryAdd(key, key))
+                throw Invalid(packPath, $"Duplicate or case-colliding archive entries: {Display(key)}.");
+        }
+    }
+
+    private static async Task<PrismPack> ReadIndexAsync(
+        string packPath, ZipArchiveEntry entry, CancellationToken ct)
+    {
+        if (entry.Length > MaxManifestBytes)
+            throw Invalid(packPath, $"'{ComponentIndex}' exceeds the {MaxManifestBytes}-byte limit.");
+
+        var stream = await entry.OpenAsync(ct).ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false))
+        {
+            using var buffer = new MemoryStream();
+            var chunk = new byte[81920];
+            long total = 0;
+            int read;
+            while ((read = await stream.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0)
+            {
+                total += read;
+                if (total > MaxManifestBytes)
+                    throw Invalid(packPath, $"'{ComponentIndex}' exceeds the {MaxManifestBytes}-byte limit.");
+                await buffer.WriteAsync(chunk.AsMemory(0, read), ct).ConfigureAwait(false);
+            }
+            if (total != entry.Length)
+                throw Invalid(packPath, $"'{ComponentIndex}' size changed while reading.");
+
+            buffer.Position = 0;
+            try
+            {
+                return await JsonSerializer.DeserializeAsync<PrismPack>(buffer, cancellationToken: ct)
+                    .ConfigureAwait(false)
+                    ?? throw Invalid(packPath, $"'{ComponentIndex}' is empty.");
+            }
+            catch (JsonException ex)
+            {
+                throw new ModpackImportException(
+                    packPath, $"'{ComponentIndex}' is not valid JSON: {ex.Message}", ex);
+            }
+        }
+    }
+
+    private static IReadOnlyList<ModpackComponentRoot> BuildRoots(
+        string packPath, IReadOnlyList<PrismComponent>? components)
+    {
+        var roots = new List<ModpackComponentRoot>();
+        string? minecraft = null;
+        foreach (var component in components ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(component.Uid))
+                continue;
+            if (string.Equals(component.Uid, MinecraftUid, StringComparison.Ordinal))
+            {
+                minecraft = string.IsNullOrWhiteSpace(component.Version)
+                    ? throw Invalid(packPath, "The Minecraft component has no version.")
+                    : component.Version;
+                continue;
+            }
+            if (!LoaderUids.Contains(component.Uid))
+                continue;
+            if (string.IsNullOrWhiteSpace(component.Version))
+                throw Invalid(packPath, $"Loader component '{component.Uid}' has no version.");
+            roots.Add(new ModpackComponentRoot
+            {
+                Uid = component.Uid,
+                Version = component.Version,
+            });
+        }
+
+        if (minecraft is null)
+            throw Invalid(packPath, "The pack declares no Minecraft version.");
+
+        // Minecraft first, as every other root ordering expects.
+        roots.Insert(0, new ModpackComponentRoot
+        {
+            Uid = MinecraftUid,
+            Version = minecraft,
+        });
+        return roots.AsReadOnly();
+    }
+
+    private static async Task<string?> ReadInstanceNameAsync(
+        string packPath, ZipArchive archive, CancellationToken ct)
+    {
+        var entry = archive.GetEntry(InstanceConfig);
+        if (entry is null)
+            return null;
+        if (entry.Length > MaxManifestBytes)
+            throw Invalid(packPath, $"'{InstanceConfig}' exceeds the {MaxManifestBytes}-byte limit.");
+
+        var stream = await entry.OpenAsync(ct).ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false))
+        {
+            using var buffer = new MemoryStream();
+            var chunk = new byte[81920];
+            long total = 0;
+            int read;
+            while ((read = await stream.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0)
+            {
+                total += read;
+                if (total > MaxManifestBytes)
+                    throw Invalid(packPath, $"'{InstanceConfig}' exceeds the {MaxManifestBytes}-byte limit.");
+                await buffer.WriteAsync(chunk.AsMemory(0, read), ct).ConfigureAwait(false);
+            }
+
+            var text = Encoding.UTF8.GetString(buffer.GetBuffer(), 0, checked((int)buffer.Length));
+            foreach (var line in text.Split('\n'))
+            {
+                var trimmed = line.Trim();
+                if (trimmed.StartsWith("name=", StringComparison.Ordinal))
+                {
+                    var value = trimmed["name=".Length..].Trim();
+                    if (value.Length > 0)
+                        return value;
+                }
+            }
+            return null;
+        }
+    }
+
+    private static async Task<IReadOnlyList<ModpackOverrideFile>> CollectOverridesAsync(
+        string packPath, ZipArchive archive, CancellationToken ct)
+    {
+        var gameRoot = GameRoots.FirstOrDefault(root =>
+            archive.Entries.Any(entry =>
+                entry.FullName.StartsWith(root, StringComparison.Ordinal)));
+        if (gameRoot is null)
+            return [];
+
+        var overrides = new List<ModpackOverrideFile>();
+        var byTarget = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in archive.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (IsDirectory(entry) ||
+                !entry.FullName.StartsWith(gameRoot, StringComparison.Ordinal))
+                continue;
+
+            var relative = ValidateRelativePath(
+                packPath, entry.FullName[gameRoot.Length..], "override");
+            if (!byTarget.TryAdd(relative, relative))
+                throw Invalid(packPath, $"Duplicate or case-colliding override target: {Display(relative)}.");
+
+            overrides.Add(new ModpackOverrideFile
+            {
+                Path = relative,
+                ArchiveEntry = entry.FullName,
+                Size = entry.Length,
+                Hashes = await HashEntryAsync(packPath, entry, ct).ConfigureAwait(false),
+            });
+        }
+
+        overrides.Sort((left, right) => StringComparer.Ordinal.Compare(left.Path, right.Path));
+        return overrides.AsReadOnly();
+    }
+
+    private static async Task<ModpackFileHashes> HashEntryAsync(
+        string packPath, ZipArchiveEntry entry, CancellationToken ct)
+    {
+        var stream = await entry.OpenAsync(ct).ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false))
+        {
+            using var sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+            using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var sha512 = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
+            var buffer = new byte[81920];
+            long total = 0;
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            {
+                total = checked(total + read);
+                if (total > entry.Length || total > MaxEntryBytes)
+                    throw Invalid(packPath,
+                        $"Archive entry expanded beyond its declared size: {Display(entry.FullName)}");
+                sha1.AppendData(buffer, 0, read);
+                sha256.AppendData(buffer, 0, read);
+                sha512.AppendData(buffer, 0, read);
+            }
+            if (total != entry.Length)
+                throw Invalid(packPath,
+                    $"Archive entry size changed while inspecting: {Display(entry.FullName)}");
+
+            return new ModpackFileHashes
+            {
+                Sha1 = Convert.ToHexStringLower(sha1.GetHashAndReset()),
+                Sha256 = Convert.ToHexStringLower(sha256.GetHashAndReset()),
+                Sha512 = Convert.ToHexStringLower(sha512.GetHashAndReset()),
+            };
+        }
+    }
+
+    private static string ValidateArchivePath(string packPath, string path)
+    {
+        if (string.IsNullOrEmpty(path) || path.IndexOf('\0', StringComparison.Ordinal) >= 0)
+            throw Invalid(packPath, "Archive entry path is empty or contains NUL.");
+        if (path.Contains('\\', StringComparison.Ordinal))
+            throw Invalid(packPath, $"Archive entry path contains a backslash: {Display(path)}");
+        if (path[0] == '/' || Path.IsPathRooted(path) || path.Contains(':', StringComparison.Ordinal))
+            throw Invalid(packPath, $"Archive entry has an absolute path: {Display(path)}");
+
+        var isDirectory = path[^1] == '/';
+        var trimmed = isDirectory ? path[..^1] : path;
+        if (trimmed.Length == 0 || trimmed.Split('/').Any(segment => segment is "" or "." or ".."))
+            throw Invalid(packPath, $"Archive entry has an unsafe path: {Display(path)}");
+        return isDirectory ? trimmed + "/" : trimmed;
+    }
+
+    private static string ValidateRelativePath(string packPath, string path, string source)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.IndexOf('\0', StringComparison.Ordinal) >= 0)
+            throw Invalid(packPath, $"{source} path is empty or contains NUL.");
+        if (path.Contains('\\', StringComparison.Ordinal))
+            throw Invalid(packPath, $"{source} path contains a backslash: {Display(path)}");
+        if (path[0] == '/' || Path.IsPathRooted(path) || path.Contains(':', StringComparison.Ordinal) ||
+            path.Split('/').Any(segment => segment is "" or "." or ".."))
+            throw Invalid(packPath, $"Unsafe {source} path: {Display(path)}");
+        return path;
+    }
+
+    private static void ValidateEntryType(string packPath, ZipArchiveEntry entry)
+    {
+        const int DosReparsePoint = 0x0400;
+        var unixType = (entry.ExternalAttributes >> 16) & 0xF000;
+        var dosAttributes = entry.ExternalAttributes & 0xFFFF;
+        if ((dosAttributes & DosReparsePoint) != 0 ||
+            unixType != 0 && unixType is not 0x8000 and not 0x4000)
+            throw Invalid(packPath,
+                $"Archive entry is a symbolic link or special file: {Display(entry.FullName)}");
+        if (unixType == 0x4000 && !IsDirectory(entry))
+            throw Invalid(packPath,
+                $"Archive directory metadata conflicts with its path: {Display(entry.FullName)}");
+        if (IsDirectory(entry) && entry.Length != 0)
+            throw Invalid(packPath, $"Archive directory has file content: {Display(entry.FullName)}");
+    }
+
+    private static void ValidateEntryBounds(string packPath, ZipArchiveEntry entry)
+    {
+        if (entry.Length > MaxEntryBytes)
+            throw Invalid(packPath,
+                $"Archive entry exceeds the {MaxEntryBytes} byte limit: {Display(entry.FullName)}");
+        if (entry.Length > 0 && (entry.CompressedLength == 0 ||
+            entry.Length > checked(entry.CompressedLength * (long)MaxCompressionRatio)))
+            throw Invalid(packPath,
+                $"Archive entry exceeds the {MaxCompressionRatio}:1 compression ratio limit: {Display(entry.FullName)}");
+    }
+
+    private static bool IsDirectory(ZipArchiveEntry entry)
+        => entry.FullName.Length > 0 && entry.FullName[^1] == '/';
+
+    private static string Display(string value) => value.Replace("\0", "\\0", StringComparison.Ordinal);
+
+    private static ModpackImportException Invalid(string packPath, string message) => new(packPath, message);
+
+    private sealed record PrismPack
+    {
+        [JsonPropertyName("formatVersion")]
+        public int FormatVersion { get; init; }
+
+        [JsonPropertyName("components")]
+        public IReadOnlyList<PrismComponent>? Components { get; init; }
+    }
+
+    private sealed record PrismComponent
+    {
+        [JsonPropertyName("uid")]
+        public string? Uid { get; init; }
+
+        [JsonPropertyName("version")]
+        public string? Version { get; init; }
     }
 
     /// <inheritdoc/>

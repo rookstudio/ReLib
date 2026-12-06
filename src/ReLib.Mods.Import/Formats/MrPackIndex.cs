@@ -60,6 +60,9 @@ internal sealed record MrPackHashes
     [JsonPropertyName("sha1")]
     public string? Sha1 { get; init; }
 
+    [JsonPropertyName("sha256")]
+    public string? Sha256 { get; init; }
+
     [JsonPropertyName("sha512")]
     public string? Sha512 { get; init; }
 }

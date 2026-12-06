@@ -7,6 +7,13 @@ Release notes are auto-generated from PRs and mirrored here.
 
 ## [Unreleased]
 
+- **Mods/import:** added `ModpackInspector`, a pure inspection facade that reads mrpack and
+  Prism/MultiMC archives without an HTTP client or writes. `ModpackInspection` overrides now name
+  the exact `ArchiveEntry`, hashes carry SHA-256, and mrpack `client-overrides/` are honored with
+  the format's precedence. Prism inspection maps `mmc-pack.json` components to roots and stages
+  every game-directory file as a digest-addressed override. Pack limits now match the launcher's
+  governed storage bounds (8,192 entries, 256 MiB per entry, 1 GiB total) and downloads must be
+  HTTPS.
 - **Engine:** `GameFileEntry`/`InstallFile` now carry `FallbackUrls`; alternate Maven
   repositories are tried after the primary instead of being silently dropped by path
   deduplication. `DownloadRetryCount = 0` means exactly one attempt. Download and metadata-cache

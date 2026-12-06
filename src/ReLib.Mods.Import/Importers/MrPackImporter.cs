@@ -14,10 +14,10 @@ namespace ReLib.Mods.Import.Importers;
 public sealed class MrPackImporter : IModpackImporter
 {
     private const long MaxArchiveBytes = 8L * 1024 * 1024 * 1024;
-    private const long MaxTotalBytes = 4L * 1024 * 1024 * 1024;
-    private const long MaxEntryBytes = 1024L * 1024 * 1024;
-    private const long MaxManifestBytes = 4L * 1024 * 1024;
-    private const int MaxArchiveEntries = 100_000;
+    private const long MaxTotalBytes = 1L * 1024 * 1024 * 1024;
+    private const long MaxEntryBytes = 256L * 1024 * 1024;
+    private const long MaxManifestBytes = 8L * 1024 * 1024;
+    private const int MaxArchiveEntries = 8_192;
     private const int MaxCompressionRatio = 1_000;
     private readonly PackExtractionCore _core;
 
@@ -36,7 +36,13 @@ public sealed class MrPackImporter : IModpackImporter
     }
 
     /// <inheritdoc/>
-    public async Task<ModpackInspection?> InspectAsync(
+    public Task<ModpackInspection?> InspectAsync(
+        string packPath, CancellationToken ct = default) => InspectFileAsync(packPath, ct);
+
+    /// <summary>Inspects a pack without constructing an importer or owning an HTTP client. This is
+    /// the entry point a governed launcher uses: inspection is pure, so it must not require the
+    /// legacy download client the importer otherwise owns.</summary>
+    internal static async Task<ModpackInspection?> InspectFileAsync(
         string packPath, CancellationToken ct = default)
     {
         var opened = await OpenAndInspectAsync(packPath, requireDownloadMirrors: true, ct)
@@ -170,9 +176,9 @@ public sealed class MrPackImporter : IModpackImporter
                     throw Invalid(packPath, "modrinth.index.json must be a regular file.");
                 manifest = entry;
             }
-            else if (!isDirectory && TryClassifyOverride(path, out var relativePath))
+            else if (!isDirectory && TryClassifyOverride(path, out var relativePath, out var isClient))
             {
-                overrides.Add(new OverridePlan(entry, relativePath));
+                overrides.Add(new OverridePlan(entry, relativePath, isClient));
             }
         }
 
@@ -257,14 +263,33 @@ public sealed class MrPackImporter : IModpackImporter
                 Hashes = new ModpackFileHashes
                 {
                     Sha1 = NormalizeHash(packPath, file.Hashes!.Sha1, 40, "SHA-1"),
+                    Sha256 = NormalizeHash(packPath, file.Hashes.Sha256, 64, "SHA-256"),
                     Sha512 = NormalizeHash(packPath, file.Hashes.Sha512, 128, "SHA-512"),
                 },
                 Environment = environment,
             });
         }
 
-        var overrideFiles = new List<ModpackOverrideFile>(overrides.Count);
-        foreach (var item in overrides.OrderBy(item => item.TargetPath, StringComparer.Ordinal))
+        // client-overrides win over the shared overrides root for the same target, exactly as the
+        // format defines; a collision within one root is a duplicate and refused.
+        var selectedOverrides = new Dictionary<string, OverridePlan>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in overrides)
+        {
+            if (selectedOverrides.TryGetValue(item.TargetPath, out var existing))
+            {
+                if (existing.IsClient == item.IsClient)
+                    throw Invalid(packPath,
+                        $"Duplicate override target '{Display(item.TargetPath)}' in '{Display(item.Entry.FullName)}'.");
+                if (item.IsClient)
+                    selectedOverrides[item.TargetPath] = item;
+                continue;
+            }
+            selectedOverrides[item.TargetPath] = item;
+        }
+
+        var overrideFiles = new List<ModpackOverrideFile>(selectedOverrides.Count);
+        foreach (var item in selectedOverrides.Values
+                     .OrderBy(item => item.TargetPath, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
             AddTarget(packPath, targets, item.TargetPath, $"override '{item.Entry.FullName}'");
@@ -276,6 +301,7 @@ public sealed class MrPackImporter : IModpackImporter
                 overrideFiles.Add(new ModpackOverrideFile
                 {
                     Path = item.TargetPath,
+                    ArchiveEntry = item.Entry.FullName,
                     Size = item.Entry.Length,
                     Hashes = hashes,
                 });
@@ -553,22 +579,33 @@ public sealed class MrPackImporter : IModpackImporter
     private static bool IsDirectory(ZipArchiveEntry entry)
         => entry.FullName.Length > 0 && entry.FullName[^1] == '/';
 
-    private static bool TryClassifyOverride(string path, out string relativePath)
+    private static bool TryClassifyOverride(
+        string path, out string relativePath, out bool isClient)
     {
-        const string prefix = "overrides/";
-        if (path.StartsWith(prefix, StringComparison.Ordinal) && path.Length > prefix.Length)
+        const string shared = "overrides/";
+        const string client = "client-overrides/";
+        if (path.StartsWith(client, StringComparison.Ordinal) && path.Length > client.Length)
         {
-            relativePath = path[prefix.Length..];
+            relativePath = path[client.Length..];
+            isClient = true;
+            return true;
+        }
+        if (path.StartsWith(shared, StringComparison.Ordinal) && path.Length > shared.Length)
+        {
+            relativePath = path[shared.Length..];
+            isClient = false;
             return true;
         }
         relativePath = string.Empty;
+        isClient = false;
         return false;
     }
 
     private static void ValidateIndex(string packPath, MrPackIndex index)
     {
         if (index.FormatVersion != 1)
-            throw Invalid(packPath, $"Unsupported mrpack format version: {index.FormatVersion}");
+            throw Invalid(packPath,
+                $"Unsupported mrpack formatVersion {index.FormatVersion}; only 1 is understood.");
         if (string.IsNullOrWhiteSpace(index.Name) || string.IsNullOrWhiteSpace(index.VersionId))
             throw Invalid(packPath, "Pack name and versionId are required.");
         if (index.Dependencies == null || string.IsNullOrWhiteSpace(index.Dependencies.Minecraft))
@@ -597,10 +634,11 @@ public sealed class MrPackImporter : IModpackImporter
         foreach (var value in file.Downloads)
         {
             if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
-                uri.Scheme is not ("http" or "https"))
-                throw Invalid(packPath, $"File has an invalid download URL: {Display(file.Path ?? "<missing>")}");
+                uri.Scheme != Uri.UriSchemeHttps ||
+                !string.IsNullOrEmpty(uri.UserInfo))
+                throw Invalid(packPath, $"File has an invalid HTTPS download URL: {Display(file.Path ?? "<missing>")}");
         }
-        if (file.Hashes.Sha1 == null && file.Hashes.Sha512 == null)
+        if (file.Hashes.Sha1 == null && file.Hashes.Sha256 == null && file.Hashes.Sha512 == null)
             throw Invalid(packPath, $"File has no supported content hash: {Display(file.Path ?? "<missing>")}");
     }
 
@@ -674,6 +712,7 @@ public sealed class MrPackImporter : IModpackImporter
         string packPath, string name, Stream stream, long expectedLength, CancellationToken ct)
     {
         using var sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+        using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var sha512 = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
         var buffer = new byte[81920];
         long total = 0;
@@ -684,6 +723,7 @@ public sealed class MrPackImporter : IModpackImporter
             if (total > expectedLength || total > MaxEntryBytes)
                 throw Invalid(packPath, $"Archive entry expanded beyond its declared size: {Display(name)}");
             sha1.AppendData(buffer, 0, read);
+            sha256.AppendData(buffer, 0, read);
             sha512.AppendData(buffer, 0, read);
         }
         if (total != expectedLength)
@@ -691,6 +731,7 @@ public sealed class MrPackImporter : IModpackImporter
         return new ModpackFileHashes
         {
             Sha1 = Convert.ToHexStringLower(sha1.GetHashAndReset()),
+            Sha256 = Convert.ToHexStringLower(sha256.GetHashAndReset()),
             Sha512 = Convert.ToHexStringLower(sha512.GetHashAndReset()),
         };
     }
@@ -725,7 +766,34 @@ public sealed class MrPackImporter : IModpackImporter
             if (!string.Equals(actual, file.Hashes.Sha1, StringComparison.OrdinalIgnoreCase))
                 return false;
         }
+        if (file.Hashes.Sha256 != null)
+        {
+            var actual = await ComputeHashAsync(target, HashAlgorithmName.SHA256, ct).ConfigureAwait(false);
+            if (!string.Equals(actual, file.Hashes.Sha256, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        if (file.Hashes.Sha512 != null)
+        {
+            var actual = await ComputeHashAsync(target, HashAlgorithmName.SHA512, ct).ConfigureAwait(false);
+            if (!string.Equals(actual, file.Hashes.Sha512, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
         return true;
+    }
+
+    private static async Task<string> ComputeHashAsync(
+        string path, HashAlgorithmName algorithm, CancellationToken ct)
+    {
+        var stream = File.OpenRead(path);
+        await using (stream.ConfigureAwait(false))
+        {
+            using var hasher = IncrementalHash.CreateHash(algorithm);
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                hasher.AppendData(buffer, 0, read);
+            return Convert.ToHexStringLower(hasher.GetHashAndReset());
+        }
     }
 
     private static void TryDelete(string path)
@@ -769,5 +837,6 @@ public sealed class MrPackImporter : IModpackImporter
     private sealed record OpenedPack(ZipArchive Archive, InspectionPlan Plan);
     private sealed record InspectionPlan(
         ModpackInspection Inspection, IReadOnlyList<OverridePlan> Overrides);
-    private sealed record OverridePlan(ZipArchiveEntry Entry, string TargetPath);
+    private sealed record OverridePlan(
+        ZipArchiveEntry Entry, string TargetPath, bool IsClient);
 }

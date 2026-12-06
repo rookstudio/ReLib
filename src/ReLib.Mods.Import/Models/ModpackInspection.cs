@@ -46,6 +46,10 @@ public sealed record ModpackFileHashes
     /// <summary>Lowercase SHA-1, when published.</summary>
     public string? Sha1 { get; init; }
 
+    /// <summary>Lowercase SHA-256, when published. A launcher extension: the mrpack format
+    /// itself defines SHA-1 and SHA-512, but a pack exported by a launcher may carry SHA-256.</summary>
+    public string? Sha256 { get; init; }
+
     /// <summary>Lowercase SHA-512, when published.</summary>
     public string? Sha512 { get; init; }
 }
@@ -97,6 +101,11 @@ public sealed record ModpackOverrideFile
 {
     /// <summary>Validated path relative to the instance root.</summary>
     public required string Path { get; init; }
+
+    /// <summary>The exact archive entry the bytes come from, so a consumer that stages overrides
+    /// through its own storage layer can read the entry this inspection described. Null only for
+    /// an inspection produced by an older caller; new inspections always set it.</summary>
+    public string? ArchiveEntry { get; init; }
 
     /// <summary>Exact uncompressed byte count.</summary>
     public required long Size { get; init; }

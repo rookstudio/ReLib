@@ -44,7 +44,9 @@ public sealed class MrPackInspectionTests
         result.Files[0].Environment.Server.ToString().Should().Be("Unsupported");
         result.Overrides.Should().ContainSingle(entry =>
             entry.Path == "config/settings.toml" && entry.Size == 12);
+        result.Overrides[0].ArchiveEntry.Should().Be("overrides/config/settings.toml");
         result.Overrides[0].Hashes.Sha512.Should().HaveLength(128);
+        result.Overrides[0].Hashes.Sha256.Should().HaveLength(64);
         handler.Calls.Should().Be(0);
         Directory.GetFileSystemEntries(Path.GetDirectoryName(pack)!).Should().BeEquivalentTo(before);
     }
@@ -377,6 +379,39 @@ public sealed class MrPackInspectionTests
 
         result!.Files.Select(file => file.Path).Should().Equal("a/a.jar", "z/z.jar");
         result.Overrides.Select(file => file.Path).Should().Equal("a.txt", "z.txt");
+    }
+
+    [Fact]
+    public async Task Inspect_AcceptsASha256OnlyFile()
+    {
+        var file = """
+            {"path":"mods/a.jar","hashes":{"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+             "downloads":["https://cdn.example/a"],"fileSize":1}
+            """;
+        var pack = CreateMrPack(Manifest(file));
+
+        var result = await Importer().InspectAsync(pack);
+
+        result.Should().NotBeNull();
+        result!.Files.Should().ContainSingle();
+        result.Files[0].Hashes.Sha256.Should().Be(new string('a', 64));
+        result.Files[0].Hashes.Sha1.Should().BeNull();
+        result.Files[0].Hashes.Sha512.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Inspect_RejectsANonHttpsDownload()
+    {
+        var file = """
+            {"path":"mods/a.jar","hashes":{"sha1":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+             "downloads":["http://cdn.example/a"],"fileSize":1}
+            """;
+        var pack = CreateMrPack(Manifest(file));
+
+        var act = () => Importer().InspectAsync(pack);
+
+        await act.Should().ThrowAsync<ModpackImportException>()
+            .WithMessage("*HTTPS*");
     }
 
     [Fact]

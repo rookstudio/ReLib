@@ -32,6 +32,9 @@ public sealed record PistonVersionEntryJson
     /// <summary>URL of the per-version JSON.</summary>
     [JsonPropertyName("url")] public string? Url { get; init; }
 
+    /// <summary>SHA-1 of the per-version JSON, which is the digest a plan can be built from.</summary>
+    [JsonPropertyName("sha1")] public string? Sha1 { get; init; }
+
     /// <summary>Publication time of the version JSON.</summary>
     [JsonPropertyName("time")] public string? Time { get; init; }
 

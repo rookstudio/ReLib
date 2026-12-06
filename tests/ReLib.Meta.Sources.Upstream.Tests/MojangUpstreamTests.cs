@@ -25,7 +25,8 @@ public class MojangUpstreamTests
         manifest!.Latest.Should().NotBeNull();
         manifest.Latest!.Release.Should().NotBeNullOrEmpty();
         manifest.Versions.Should().NotBeEmpty();
-        manifest.Versions!.Any(v => v.Id == "1.20.4").Should().BeTrue();
+        var entry = manifest.Versions!.First(v => v.Id == "1.20.4");
+        entry.Sha1.Should().NotBeNullOrEmpty("the manifest publishes the digest a plan verifies");
     }
 
     [Fact]
@@ -71,31 +72,6 @@ public class MojangUpstreamTests
         component.JavaRequirement.Should().NotBeNull();
         component.JavaRequirement!.ComponentName.Should().Be("java-runtime-gamma");
         component.JavaRequirement.MajorVersions.Should().Contain(17);
-    }
-
-    [Fact]
-    public void MojangUpstreamSource_GetIndex_NonEmpty()
-    {
-        // Verify via real deserialization test (GetIndex uses HTTP — tested in integration)
-        // This validates the mapping logic without HTTP
-        var json = File.ReadAllText(FixturePath("version_manifest_v2.json"));
-        var manifest = JsonSerializer.Deserialize<PistonManifestJson>(json, JsonOptions)!;
-
-        var entries = manifest.Versions!
-            .Select(v => new MetaComponentRef
-            {
-                Uid = "net.minecraft",
-                Version = v.Id ?? "",
-                Name = "Minecraft",
-                ReleaseType = v.Type,
-                ReleaseTime = v.ReleaseTime,
-                Recommended = v.Id == manifest.Latest?.Release,
-            })
-            .ToList();
-
-        entries.Should().NotBeEmpty();
-        entries.Should().Contain(e => e.Version == "1.20.4" && e.Recommended == false);
-        entries.Should().Contain(e => e.Version == manifest.Latest!.Release && e.Recommended == true);
     }
 
     [Fact]

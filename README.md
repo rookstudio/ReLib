@@ -52,6 +52,9 @@ moved here.
 
 ## Features
 
+- **Verified Mojang source** — `MojangUpstreamSource` bounds every metadata document, verifies each
+  version JSON against the manifest's SHA-1, and maps only shapes a launch plan can actually use;
+  `PistonMetaClient` accepts a caller's URL policy so a launcher keeps its own declared hosts.
 - **Metadata resolution** — resolves version + loader dependency graphs from pluggable sources
   (meta-launcher meta (ElyPrism fork of PrismLauncher's meta-launcher), Mojang piston-meta) and merges
   them into a single `LaunchProfile`.

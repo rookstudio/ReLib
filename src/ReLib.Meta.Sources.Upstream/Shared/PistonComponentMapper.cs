@@ -22,6 +22,7 @@ internal static class PistonComponentMapper
     /// <param name="kind">Component kind (Game or Loader).</param>
     /// <param name="order">Merge order. Vanilla -2, loaders 5-10.</param>
     /// <param name="uidPrefix">Optional: If set, prepended to library names that lack a group prefix.</param>
+    /// <param name="sourceName">Source name used when a malformed field is refused.</param>
     public static MetaComponent MapToComponent(
         PistonVersionJson json,
         string uid,
@@ -29,16 +30,21 @@ internal static class PistonComponentMapper
         string name,
         ComponentKind kind,
         int order = 10,
-        string? uidPrefix = null)
+        string? uidPrefix = null,
+        string sourceName = "upstream")
     {
+        if (string.IsNullOrWhiteSpace(json.MainClass))
+            throw new MalformedResponseException(
+                sourceName, $"version '{version}' published no mainClass");
+
         var fragment = new LaunchFragment
         {
             MainClass = json.MainClass,
             Tier = LaunchTierRules.DetermineTier(json.MainClass),
             LegacyArguments = json.MinecraftArguments,
-            GameArguments = ParseArguments(json.Arguments?.Game),
-            JvmArguments = ParseArguments(json.Arguments?.Jvm),
-            Libraries = MapLibraries(json.Libraries, uidPrefix),
+            GameArguments = ParseArguments(json.Arguments?.Game, sourceName),
+            JvmArguments = ParseArguments(json.Arguments?.Jvm, sourceName),
+            Libraries = MapLibraries(json.Libraries, uidPrefix, sourceName),
         };
 
         JavaRequirement? javaReq = null;
@@ -54,16 +60,28 @@ internal static class PistonComponentMapper
         }
 
         AssetEntry? asset = null;
-        if (json.AssetIndex != null)
+        if (json.AssetIndex is { } index)
         {
-            asset = new AssetEntry
+            // The oldest versions omit a pointer entirely; a pointer that names a file must also
+            // publish a digest, a URL and both sizes, because those are what the plan promises.
+            if (index.Id is not null && index.Sha1 is not null && index.Url is not null)
             {
-                Id = json.AssetIndex.Id ?? "",
-                Sha1 = json.AssetIndex.Sha1 ?? "",
-                Size = json.AssetIndex.Size ?? 0,
-                TotalSize = json.AssetIndex.TotalSize ?? 0,
-                Url = json.AssetIndex.Url ?? "",
-            };
+                if (index.Size is not { } size || size < 0)
+                    throw new MalformedResponseException(
+                        sourceName, $"asset index '{index.Id}' published no valid byte size");
+                if (index.TotalSize is not { } totalSize || totalSize < 0)
+                    throw new MalformedResponseException(
+                        sourceName, $"asset index '{index.Id}' published no valid total byte size");
+
+                asset = new AssetEntry
+                {
+                    Id = index.Id,
+                    Sha1 = index.Sha1,
+                    Size = size,
+                    TotalSize = totalSize,
+                    Url = index.Url,
+                };
+            }
         }
 
         var requires = new List<MetaRequirement>();
@@ -96,7 +114,8 @@ internal static class PistonComponentMapper
         };
     }
 
-    private static IReadOnlyList<RuledArgument> ParseArguments(List<PistonArgumentJson>? args)
+    private static IReadOnlyList<RuledArgument> ParseArguments(
+        List<PistonArgumentJson>? args, string sourceName)
     {
         if (args == null) return [];
         return args
@@ -104,7 +123,7 @@ internal static class PistonComponentMapper
             .Select(a => new RuledArgument
             {
                 Values = a.Value!.AsReadOnly(),
-                Rules = a.Rules?.Select(MapRule).ToList().AsReadOnly() ?? [],
+                Rules = a.Rules?.Select(rule => MapRule(rule, sourceName)).ToList().AsReadOnly() ?? [],
             })
             .ToList()
             .AsReadOnly();
@@ -123,8 +142,14 @@ internal static class PistonComponentMapper
         return ext is "jar" or "zip" or "pom";
     }
 
-    private static LaunchRule MapRule(PistonRuleJson rule)
+    private static LaunchRule MapRule(PistonRuleJson rule, string sourceName)
     {
+        // A rule with no action neither allows nor disallows, and guessing either way is how a
+        // native for the wrong platform gets installed.
+        if (string.IsNullOrWhiteSpace(rule.Action))
+            throw new MalformedResponseException(
+                sourceName, "a rule published no action, so it decides nothing");
+
         // Carry the whole features map through: both polarities are meaningful, and a rule can
         // constrain more than one feature at once. Dropping false-valued entries (or keeping
         // only the first key) would silently widen the rule.
@@ -133,7 +158,7 @@ internal static class PistonComponentMapper
 
         return new LaunchRule
         {
-            Action = rule.Action ?? "allow",
+            Action = rule.Action,
             OsName = rule.Os?.Name,
             OsVersion = rule.Os?.Version,
             OsArch = rule.Os?.Arch,
@@ -141,17 +166,26 @@ internal static class PistonComponentMapper
         };
     }
 
-    internal static IReadOnlyList<LibraryEntry> MapLibraries(List<PistonLibraryJson>? libs, string? uidPrefix = null)
+    internal static IReadOnlyList<LibraryEntry> MapLibraries(
+        List<PistonLibraryJson>? libs,
+        string? uidPrefix = null,
+        string sourceName = "upstream")
     {
         if (libs == null) return [];
 
         return libs.Select(l =>
         {
-            var name = l.Name ?? "";
+            // The Maven coordinate is the only thing that says where a library's bytes go, so a
+            // library without one is refused rather than dropped or placed at an empty path.
+            if (string.IsNullOrWhiteSpace(l.Name))
+                throw new MalformedResponseException(
+                    sourceName, "a library published no Maven coordinate to place it by");
+
+            var name = l.Name;
 
             // Some loader profiles omit the group prefix for self-referencing libraries;
             // prepend the loader's uidPrefix if one is configured and the name has no colon.
-            if (uidPrefix != null && !name.Contains(':', StringComparison.Ordinal) && name.Length > 0)
+            if (uidPrefix != null && !name.Contains(':', StringComparison.Ordinal))
                 name = $"{uidPrefix}:{name}";
 
             var entry = new LibraryEntry { Name = name };
@@ -192,7 +226,7 @@ internal static class PistonComponentMapper
                 // true-valued feature filter) instead of a drifted inline copy.
                 entry = entry with
                 {
-                    Rules = l.Rules.Select(MapRule).ToList().AsReadOnly(),
+                    Rules = l.Rules.Select(rule => MapRule(rule, sourceName)).ToList().AsReadOnly(),
                 };
             }
             // Legacy Mojang natives carry an "extract.exclude" list (e.g. "META-INF/")
@@ -207,10 +241,10 @@ internal static class PistonComponentMapper
                 entry = entry with
                 {
                     Classifiers = l.Downloads.Classifiers
-                        .Where(c => c.Value != null)
+                        .Where(c => !string.IsNullOrWhiteSpace(c.Value?.Url))
                         .ToDictionary(c => c.Key, c => new ClassifierEntry
                         {
-                            Url = c.Value.Url ?? "",
+                            Url = c.Value.Url!,
                             Sha1 = c.Value.Sha1,
                             Path = c.Value.Path,
                             Size = c.Value.Size,

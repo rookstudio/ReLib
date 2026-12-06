@@ -7,6 +7,12 @@ Release notes are auto-generated from PRs and mirrored here.
 
 ## [Unreleased]
 
+- **Metadata/Mojang:** `MojangUpstreamSource` now verifies each version JSON against the SHA-1 its
+  manifest published, bounds every metadata document before parsing, recommends the release channel
+  rather than only the latest release, and refuses a version with no main class, a library with no
+  Maven coordinate, or a rule with no action next to the malformed field. `PistonMetaClient` applies
+  a caller-supplied URL policy (for example a launcher's declared-host check) and exposes the exact
+  bytes through `IPistonMetaClient.GetVersionBytesAsync`.
 - **Mods/import:** added `ModpackInspector`, a pure inspection facade that reads mrpack and
   Prism/MultiMC archives without an HTTP client or writes. `ModpackInspection` overrides now name
   the exact `ArchiveEntry`, hashes carry SHA-256, and mrpack `client-overrides/` are honored with

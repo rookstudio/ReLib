@@ -77,6 +77,9 @@ moved here.
 - **Pluggable auth** — Microsoft (device-code OAuth), Ely.by; offline play via the ReLib.Auth.Offline package + explicit authenticator registration.
 - **Mod loading** — metadata providers for Modrinth and CurseForge, plus modpack importers
   (mrpack, MultiMC, CurseForge, Technic).
+- **Pure pack inspection** — `ModpackInspector` reads mrpack and Prism/MultiMC archives without
+  writes or HTTP, returning component roots, remote downloads, exact archive entries and digests
+  for a launcher that applies files through its own storage layer.
 
 ## Install
 

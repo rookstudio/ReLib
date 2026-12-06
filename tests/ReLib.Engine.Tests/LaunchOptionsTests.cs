@@ -55,4 +55,49 @@ public class LaunchOptionsTests
         new LaunchOptions { ServerAddress = "mc.example.com" }
             .ToGameArguments().Should().Equal("--server", "mc.example.com");
     }
+
+    [Fact]
+    public void QuickPlay_emits_one_address_instead_of_the_legacy_pair()
+    {
+        // 1.20 removed --server/--port; the modern client reads one host[:port] argument. The
+        // legacy pair stays the default, so only an explicit QuickPlayServer switches the shape.
+        var options = new LaunchOptions
+        {
+            ServerAddress = "mc.example.com",
+            ServerPort = 25566,
+            QuickPlayServer = true,
+        };
+
+        options.ToGameArguments().Should().Equal(
+            "--quickPlayMultiplayer", "mc.example.com:25566");
+    }
+
+    [Fact]
+    public void QuickPlay_without_a_port_emits_the_host_alone()
+    {
+        new LaunchOptions { ServerAddress = "mc.example.com", QuickPlayServer = true }
+            .ToGameArguments().Should().Equal("--quickPlayMultiplayer", "mc.example.com");
+    }
+
+    [Fact]
+    public void QuickPlay_wraps_an_unbracketed_ipv6_literal()
+    {
+        // A literal's own colons must not be mistaken for the host/port separator.
+        new LaunchOptions
+        {
+            ServerAddress = "::1",
+            ServerPort = 25566,
+            QuickPlayServer = true,
+        }.ToGameArguments().Should().Equal("--quickPlayMultiplayer", "[::1]:25566");
+
+        new LaunchOptions { ServerAddress = "[::1]", QuickPlayServer = true }
+            .ToGameArguments().Should().Equal("--quickPlayMultiplayer", "[::1]");
+    }
+
+    [Fact]
+    public void QuickPlay_with_no_server_still_emits_nothing()
+    {
+        new LaunchOptions { QuickPlayServer = true, ServerPort = 25566 }
+            .ToGameArguments().Should().BeEmpty();
+    }
 }

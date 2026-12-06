@@ -25,11 +25,19 @@ public sealed record LaunchOptions
     /// <summary>Start fullscreen (--fullscreen); null = omit.</summary>
     public bool? Fullscreen { get; init; }
 
-    /// <summary>Server address to auto-join (--server); null = omit.</summary>
+    /// <summary>Server address to auto-join (--server or --quickPlayMultiplayer, see
+    /// <see cref="QuickPlayServer"/>); null = omit.</summary>
     public string? ServerAddress { get; init; }
 
-    /// <summary>Server port (--port); null = omit.</summary>
+    /// <summary>Server port (--port or the port in the --quickPlayMultiplayer address); null =
+    /// omit.</summary>
     public ushort? ServerPort { get; init; }
+
+    /// <summary>Emit the modern join flag (<c>--quickPlayMultiplayer host[:port]</c>) instead of the
+    /// legacy <c>--server</c>/<c>--port</c> pair Minecraft removed in 1.20 (23w14a). Only meaningful
+    /// when <see cref="ServerAddress"/> is set. Defaults to <see langword="false"/> because the
+    /// legacy pair is what pre-1.20 clients still read.</summary>
+    public bool QuickPlayServer { get; init; }
 
     /// <summary>Command to run before game launch. Exit code != 0 aborts launch.</summary>
     public string? PreLaunchCommand { get; init; }
@@ -69,7 +77,8 @@ public sealed record LaunchOptions
     /// <para>Each flag and its value are separate elements because a process launcher passes every
     /// element as one argument: bundling <c>"--width 800"</c> into a single string would reach the
     /// game as one unrecognized token. <c>--port</c> is emitted only alongside a <c>--server</c>, the
-    /// only context in which the game reads it.</para></summary>
+    /// only context in which the game reads it, and the whole join flag shape follows
+    /// <see cref="QuickPlayServer"/>.</para></summary>
     public IReadOnlyList<string> ToGameArguments()
     {
         var args = new List<string>(6);
@@ -79,15 +88,36 @@ public sealed record LaunchOptions
             args.Add("--fullscreen");
         if (ServerAddress != null)
         {
-            args.Add("--server");
-            args.Add(ServerAddress);
-            if (ServerPort is { } port)
+            if (QuickPlayServer)
             {
-                args.Add("--port");
-                args.Add(port.ToString(CultureInfo.InvariantCulture));
+                args.Add("--quickPlayMultiplayer");
+                args.Add(QuickPlayAddress());
+            }
+            else
+            {
+                args.Add("--server");
+                args.Add(ServerAddress);
+                if (ServerPort is { } port)
+                {
+                    args.Add("--port");
+                    args.Add(port.ToString(CultureInfo.InvariantCulture));
+                }
             }
         }
         return args;
+    }
+
+    /// <summary>The <c>--quickPlayMultiplayer</c> address: <c>host</c> or <c>host:port</c>, with an
+    /// unbracketed IPv6 literal wrapped in brackets so its own colons survive the join. A host that
+    /// needs no brackets is passed through unchanged.</summary>
+    private string QuickPlayAddress()
+    {
+        var address = ServerAddress!;
+        if (address.Contains(':', StringComparison.Ordinal) && !address.StartsWith('['))
+            address = $"[{address}]";
+        return ServerPort is { } port
+            ? $"{address}:{port.ToString(CultureInfo.InvariantCulture)}"
+            : address;
     }
 
     private static void AddFlag(List<string> args, string flag, int? value)

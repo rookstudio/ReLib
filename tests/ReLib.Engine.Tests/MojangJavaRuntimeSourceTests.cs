@@ -66,6 +66,7 @@ public class MojangJavaRuntimeSourceTests
     [InlineData(16, "java-runtime-alpha")]
     [InlineData(17, "java-runtime-gamma")]
     [InlineData(21, "java-runtime-delta")]
+    [InlineData(25, "java-runtime-epsilon")]
     public async Task DescribeAsync_MajorWithoutComponent_SelectsMatchingRuntime(
         int major, string componentName)
     {
@@ -82,6 +83,28 @@ public class MojangJavaRuntimeSourceTests
         plan.Artifacts.Should().ContainSingle().Which.Url.Should()
             .Be($"https://example.invalid/{componentName}/bin/java");
         await resolver.Received(1).FindComponentAsync(componentName, Arg.Any<CancellationToken>());
+        await installer.DidNotReceiveWithAnyArgs().InstallAsync(default!);
+    }
+
+    [Fact]
+    public async Task DescribeAsync_CalendarReleaseRequiresJava25()
+    {
+        // Minecraft 26.1 declares java-runtime-epsilon and major 25. The explicit component must
+        // resolve to the runtime it actually ships rather than returning null.
+        using var http = new HttpClient();
+        var installer = Substitute.For<IGameInstaller>();
+        var resolver = CreateManifestResolver("java-runtime-epsilon");
+        var source = new MojangJavaRuntimeSource(http, installer, resolver);
+
+        var plan = await source.DescribeAsync(new JavaRequirement
+        {
+            ComponentName = "java-runtime-epsilon",
+            MajorVersions = [25],
+        });
+
+        plan.Should().NotBeNull();
+        plan!.RuntimeId.Should().Be("java-runtime-epsilon");
+        plan.MajorVersion.Should().Be(25);
         await installer.DidNotReceiveWithAnyArgs().InstallAsync(default!);
     }
 

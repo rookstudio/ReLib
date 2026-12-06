@@ -77,6 +77,15 @@ public class RequirementMatcherTests
         match!.Version.Should().Be("1.20.1");
     }
 
+    [Theory]
+    [InlineData("[26.3-snapshot-9,26.3-snapshot-10]", "26.3-snapshot-10", true)]
+    [InlineData("[26.3-snapshot-9,26.3-snapshot-10]", "26.3-snapshot-11", false)]
+    [InlineData("[26.3-snapshot-9,26.3-snapshot-10]", "26.3-snapshot-8", false)]
+    [InlineData("[26.1,26.3]", "26.1.1", true)]
+    public void McRangeContains_ComparesCalendarRevisionsNumerically(
+        string range, string version, bool expected) =>
+        RequirementMatcher.McRangeContains(range, version).Should().Be(expected);
+
     [Fact]
     public void Match_UidOnly_NoConstraints_PicksRecommended()
     {

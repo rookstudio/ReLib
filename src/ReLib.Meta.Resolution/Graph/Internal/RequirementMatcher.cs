@@ -112,7 +112,7 @@ internal static class RequirementMatcher
 
     /// <summary>Minimal Maven-style range containment ([a,b], (a,b), [a,), (,b], exact) with
     /// numeric segment comparison, ordinal fallback for non-numeric segments (snapshots).</summary>
-    private static bool McRangeContains(string range, string version)
+    internal static bool McRangeContains(string range, string version)
     {
         var trimmed = range.Trim();
         // A remote index entry can carry an empty or malformed constraint. Treat it as
@@ -148,8 +148,9 @@ internal static class RequirementMatcher
         return true;
     }
 
-    /// <summary>Compare two dotted versions segment-wise numerically, ordinal fallback for
-    /// non-numeric segments (e.g. <c>26.3-snapshot-7</c>).</summary>
+    /// <summary>Compare two dotted versions segment-wise, with numeric runs compared as numbers.
+    /// That keeps <c>26.3-snapshot-10</c> newer than <c>26.3-snapshot-9</c> while still ordering
+    /// legacy releases and loader versions by their dotted numbers.</summary>
     private static int CompareVersions(string a, string b)
     {
         var aParts = a.Split('.');
@@ -159,18 +160,45 @@ internal static class RequirementMatcher
         {
             var av = i < aParts.Length ? aParts[i] : "0";
             var bv = i < bParts.Length ? bParts[i] : "0";
-
-            if (int.TryParse(av, out var an) && int.TryParse(bv, out var bn))
-            {
-                if (an != bn) return an.CompareTo(bn);
-            }
-            else
-            {
-                var cmp = string.Compare(av, bv, StringComparison.Ordinal);
-                if (cmp != 0) return cmp;
-            }
+            var comparison = ComparePart(av, bv);
+            if (comparison != 0)
+                return comparison;
         }
 
         return 0;
+    }
+
+    private static int ComparePart(string left, string right)
+    {
+        var i = 0;
+        var j = 0;
+        while (i < left.Length && j < right.Length)
+        {
+            if (char.IsAsciiDigit(left[i]) && char.IsAsciiDigit(right[j]))
+            {
+                var leftStart = i;
+                var rightStart = j;
+                while (i < left.Length && char.IsAsciiDigit(left[i]))
+                    i++;
+                while (j < right.Length && char.IsAsciiDigit(right[j]))
+                    j++;
+                var leftNumber = left[leftStart..i].TrimStart('0');
+                var rightNumber = right[rightStart..j].TrimStart('0');
+                var comparison = leftNumber.Length.CompareTo(rightNumber.Length);
+                if (comparison != 0)
+                    return comparison;
+                comparison = string.CompareOrdinal(leftNumber, rightNumber);
+                if (comparison != 0)
+                    return comparison;
+                continue;
+            }
+
+            if (left[i] != right[j])
+                return left[i].CompareTo(right[j]);
+            i++;
+            j++;
+        }
+
+        return (left.Length - i).CompareTo(right.Length - j);
     }
 }

@@ -114,7 +114,7 @@ internal class ContextBuilder : IContextBuilder
     /// <summary>Derive the Minecraft version type from version name and asset index.
     /// Uses the version string pattern first; falls back to the asset index for
     /// legacy detection.</summary>
-    private static string DeriveVersionType(string version, AssetEntry? assetIndex)
+    internal static string DeriveVersionType(string version, AssetEntry? assetIndex)
     {
         // Legacy checks from asset index
         if (LegacyAssetIndex.IsLegacy(assetIndex))
@@ -124,7 +124,11 @@ internal class ContextBuilder : IContextBuilder
         if (char.IsDigit(version[0]) && version.Contains('w', StringComparison.Ordinal))
             return "snapshot";
 
-        // Pre-releases: "1.21-pre1", "1.21-rc1", etc.
+        // Calendar-numbered snapshots: "26.4-snapshot-10" (the 2026 scheme).
+        if (version.Contains("-snapshot", StringComparison.Ordinal))
+            return "snapshot";
+
+        // Pre-releases: "1.21-pre1", "26.4-pre-3", "26.4-rc-1", etc.
         if (version.Contains("-pre", StringComparison.Ordinal) ||
             version.Contains("-rc", StringComparison.Ordinal))
             return "snapshot";

@@ -134,6 +134,8 @@ internal sealed class MojangJavaRuntimeSource : IJavaRuntimeSource
         ["java-runtime-gamma"] = 17,
         ["java-runtime-gamma-snapshot"] = 17,
         ["java-runtime-delta"] = 21,
+        // Minecraft 26.1 (the first calendar-numbered release) requires Java 25.
+        ["java-runtime-epsilon"] = 25,
     };
 
     /// <summary>The canonical component that satisfies a requested Java major.</summary>
@@ -143,6 +145,7 @@ internal sealed class MojangJavaRuntimeSource : IJavaRuntimeSource
         [16] = "java-runtime-alpha",
         [17] = "java-runtime-gamma",
         [21] = "java-runtime-delta",
+        [25] = "java-runtime-epsilon",
     };
 
     /// <summary>Resolve the component and its true major together so the reported major

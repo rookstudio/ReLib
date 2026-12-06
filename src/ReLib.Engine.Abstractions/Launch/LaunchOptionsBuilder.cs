@@ -14,6 +14,7 @@ public sealed class LaunchOptionsBuilder
     private bool? _fullscreen;
     private string? _serverAddress;
     private ushort? _serverPort;
+    private bool _quickPlayServer;
     private string? _preLaunchCommand;
     private string? _postExitCommand;
     private IReadOnlyDictionary<string, string>? _environment;
@@ -41,6 +42,15 @@ public sealed class LaunchOptionsBuilder
     {
         _serverAddress = address;
         _serverPort = port;
+        return this;
+    }
+
+    /// <summary>Join with the modern <c>--quickPlayMultiplayer host[:port]</c> flag instead of the
+    /// legacy <c>--server</c>/<c>--port</c> pair Minecraft removed in 1.20. The legacy pair stays the
+    /// default.</summary>
+    public LaunchOptionsBuilder QuickPlayServer(bool quickPlay = true)
+    {
+        _quickPlayServer = quickPlay;
         return this;
     }
 
@@ -76,6 +86,7 @@ public sealed class LaunchOptionsBuilder
         Fullscreen = _fullscreen,
         ServerAddress = _serverAddress,
         ServerPort = _serverPort,
+        QuickPlayServer = _quickPlayServer,
         PreLaunchCommand = _preLaunchCommand,
         PostExitCommand = _postExitCommand,
         Environment = _environment,

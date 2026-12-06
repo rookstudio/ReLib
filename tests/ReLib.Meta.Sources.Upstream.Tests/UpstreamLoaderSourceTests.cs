@@ -158,6 +158,8 @@ public class UpstreamLoaderSourceTests
     [InlineData("0.15.11", "1.20.4-pre1")]
     [InlineData("0.15.11-beta.1", "1.20.4")]
     [InlineData("0.15.11", "24w14a")]
+    [InlineData("0.15.11", "26.4-snapshot-10")]
+    [InlineData("0.15.11-beta.1", "26.1")]
     public void TryParseProfileId_RoundTripsHyphenatedVersions(string loader, string game)
     {
         var id = UpstreamLoaderSource.GetProfileId("fabric-loader-", loader, game);

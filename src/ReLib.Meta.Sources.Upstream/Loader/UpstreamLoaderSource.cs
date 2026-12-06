@@ -264,8 +264,19 @@ public sealed class UpstreamLoaderSource : IMetaSource
         return false;
     }
 
-    private static bool LooksLikeGameVersion(string value) =>
-        value.Length > 0
-        && (char.IsAsciiDigit(value[0])
-            || (value[0] is 'a' or 'b' or 'c' && value.Length > 1 && char.IsAsciiDigit(value[1])));
+    private static bool LooksLikeGameVersion(string value)
+    {
+        if (value.Length == 0)
+            return false;
+        if (char.IsAsciiDigit(value[0]))
+        {
+            // A bare revision ("1" from "26.4-snapshot-1") is not a game version; every real
+            // Minecraft version carries a dot or a legacy snapshot's week marker.
+            return value.Contains('.', StringComparison.Ordinal)
+                || value.Contains('w', StringComparison.Ordinal);
+        }
+        return value[0] is 'a' or 'b' or 'c'
+            && value.Length > 1
+            && char.IsAsciiDigit(value[1]);
+    }
 }

@@ -7,6 +7,36 @@ Release notes are auto-generated from PRs and mirrored here.
 
 ## [Unreleased]
 
+- **Security/process:** access tokens are now censored from the debug-log command line and from
+  every `BuildCommandLine` preview, not only from captured stdio. `ProcessLaunchConfig.Censor`
+  exposes the same replacement for custom launchers. The default launcher also streams stdout and
+  stderr line by line through `OutputProgress` while the process runs, and `CaptureOutput = false`
+  drains the pipes without retaining the whole session in memory.
+- **Security/filesystem:** `SafePath` now resolves existing symbolic links under the extraction
+  root and refuses a link whose real target leaves it; the lexical traversal check remains. This
+  closes writes through a pre-created link inside a Java runtime or asset directory.
+- **Engine/install:** downloads verify the declared byte size even when no digest is published;
+  hash-less cache entries are repaired when their size differs; `InstallOptions.RequireFileHashes`
+  refuses unverified entries. Byte progress is aggregated with atomic counters instead of a
+  `ThreadLocal`, a retry discards its attempt's bytes, and a faulted downloader unblocks the
+  bounded feed instead of leaving `InstallAsync` waiting for capacity.
+- **Metadata/install:** upstream Forge/NeoForge 1.13+ installers now install end-to-end. ReLib
+  reads `version.json` and `install_profile.json` from the installer (ranged read with full
+  download fallback), fetches the installer only after verifying its Maven SHA-1, maps the
+  declared libraries and processors, and runs the official processor chain to produce and verify
+  the patched client. The JARs map to `InstallerProfile`/`InstallerProcessor` on
+  `LaunchFragment`; `InstallAsync` resolves Java, runs the processors after downloads and before
+  native extraction, and an idempotence marker prevents a second run. `LaunchProfile.RequiresInstallerProcessing` still reports profiles that need installer work; the launch guard
+  now accepts one once its patched client exists. Unreadable installer metadata and missing
+  processors surface as `MalformedResponseException` instead of `ComponentNotFoundException`.
+  The on-disk metadata cache generation was bumped for the new field.
+- **Engine/install:** `InstallOptions.DownloadReadTimeout` bounds how long a download may go
+  without receiving a byte and retries a stalled attempt. `HttpClient.Timeout` stops at the
+  response headers while the body is streamed, so a CDN that accepts a connection and then stops
+  writing previously hung `InstallAsync` indefinitely.
+- **Launch options:** `LaunchOptionsBuilder.Window(..., fullscreen: false)` clears an earlier
+  fullscreen setting; `QuickPlayServer` no longer appends a second port to an address that already
+  contains one.
 - **Mods/CurseForge:** `CurseForgeModProvider` now exposes `CurseForgeFileMetadata` through
   `GetFileMetadataAsync`/`GetFileMetadataListAsync`: exact size, SHA-1/SHA-256, dependency edges,
   the owning project's class id and provenance. The API key can be supplied per API request without

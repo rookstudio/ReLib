@@ -25,9 +25,54 @@ public sealed record ProcessLaunchConfig
     /// <summary>Extra environment variables for the child process.</summary>
     public IReadOnlyDictionary<string, string>? EnvironmentVariables { get; init; }
 
-    /// <summary>Key-value pairs of strings to censor from log output. Key → replacement.</summary>
+    /// <summary>Key-value pairs of strings to censor from process output and command-line
+    /// previews. Key → replacement. The built-in process launcher applies it to stdout/stderr,
+    /// live output lines and its <c>BuildCommandLine</c> result, so a token embedded in an
+    /// argument cannot reach a debug log or a printed preview.</summary>
     public IReadOnlyDictionary<string, string>? CensorFilter { get; init; }
+
+    /// <summary>Optional sink for stdout/stderr lines while the process is still running.
+    /// Each report carries one line without its newline; stdout and stderr arrive on separate
+    /// reader loops, so callers must treat the sink as thread-safe. The same line is still
+    /// retained in <see cref="ProcessResult.Stdout"/>/<see cref="ProcessResult.Stderr"/> when
+    /// <see cref="CaptureOutput"/> is enabled. Ignored for detached launches (no pipes are
+    /// created) and for a launcher implementation that does not stream output.</summary>
+    public IProgress<ProcessOutputLine>? OutputProgress { get; init; }
+
+    /// <summary>Whether the waited launch retains stdout/stderr in the returned
+    /// <see cref="ProcessResult"/>. Default <see langword="true"/>. Set it to
+    /// <see langword="false"/> for a long-running game whose console is consumed through
+    /// <see cref="OutputProgress"/> only: the pipes are still drained, but the text is not
+    /// accumulated in memory for the whole session.</summary>
+    public bool CaptureOutput { get; init; } = true;
+
+    /// <summary>Censor every occurrence of the keys in this configuration from
+    /// <paramref name="text"/>, using the paired replacement. A null/empty
+    /// <see cref="CensorFilter"/> returns <paramref name="text"/> unchanged; empty keys are
+    /// ignored because a zero-length pattern is invalid in a string replace.</summary>
+    public string Censor(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (CensorFilter is not { Count: > 0 })
+            return text;
+
+        var result = text;
+        foreach (var (pattern, replacement) in CensorFilter)
+        {
+            if (string.IsNullOrEmpty(pattern))
+                continue;
+            result = result.Replace(pattern, replacement, StringComparison.Ordinal);
+        }
+        return result;
+    }
 }
+
+/// <summary>One line of child-process output delivered to
+/// <see cref="ProcessLaunchConfig.OutputProgress"/> while the process runs.</summary>
+/// <param name="Text">The line without its terminator. Censored exactly like the captured
+/// streams.</param>
+/// <param name="IsError"><see langword="true"/> for stderr, <see langword="false"/> for stdout.</param>
+public readonly record struct ProcessOutputLine(string Text, bool IsError);
 
 /// <summary>Result of a process execution.</summary>
 public sealed record ProcessResult
@@ -45,10 +90,12 @@ public sealed record ProcessResult
     /// this is the convention value 0 / -1 respectively — not a real exit code.</summary>
     public int ExitCode { get; init; }
 
-    /// <summary>Captured stdout. Null when the process is launched detached.</summary>
+    /// <summary>Captured stdout. Null when the process is launched detached or
+    /// <see cref="ProcessLaunchConfig.CaptureOutput"/> is <see langword="false"/>.</summary>
     public string? Stdout { get; init; }
 
-    /// <summary>Captured stderr. Null when the process is launched detached.</summary>
+    /// <summary>Captured stderr. Null when the process is launched detached or
+    /// <see cref="ProcessLaunchConfig.CaptureOutput"/> is <see langword="false"/>.</summary>
     public string? Stderr { get; init; }
 
     /// <summary>High-level error summary when the process cannot start or exits abnormally.</summary>
@@ -68,6 +115,8 @@ public interface IProcessLauncher
     Task<ProcessResult> RunAsync(ProcessLaunchConfig config, bool waitForExit = true,
         CancellationToken ct = default);
 
-    /// <summary>Build command line (for verification without executing).</summary>
+    /// <summary>Build command line for verification without executing. Implementations must
+    /// apply <see cref="ProcessLaunchConfig.CensorFilter"/> before returning: the string is a
+    /// preview surface and must not expose an access token embedded in an argument.</summary>
     string BuildCommandLine(ProcessLaunchConfig config);
 }

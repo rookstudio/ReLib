@@ -110,12 +110,18 @@ internal sealed class RangeStubHandler : HttpMessageHandler
     private readonly byte[] _body;
     private readonly bool _supportRanges;
     private readonly HttpStatusCode _status;
+    private readonly IReadOnlyDictionary<string, string>? _textRoutes;
 
-    public RangeStubHandler(byte[] body, bool supportRanges = true, HttpStatusCode status = HttpStatusCode.OK)
+    public RangeStubHandler(
+        byte[] body,
+        bool supportRanges = true,
+        HttpStatusCode status = HttpStatusCode.OK,
+        IReadOnlyDictionary<string, string>? textRoutes = null)
     {
         _body = body;
         _supportRanges = supportRanges;
         _status = status;
+        _textRoutes = textRoutes;
     }
 
     public int RequestCount { get; private set; }
@@ -125,6 +131,16 @@ internal sealed class RangeStubHandler : HttpMessageHandler
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         RequestCount++;
+
+        if (_textRoutes != null
+            && request.RequestUri != null
+            && _textRoutes.TryGetValue(request.RequestUri.AbsoluteUri, out var text))
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(text),
+            });
+        }
 
         if (_status != HttpStatusCode.OK)
             return Task.FromResult(new HttpResponseMessage(_status));

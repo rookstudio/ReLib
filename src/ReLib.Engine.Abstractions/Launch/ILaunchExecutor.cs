@@ -48,11 +48,14 @@ public interface ILaunchExecutor
 
     /// <summary>Build the command line without launching (for --print mode). Runs the same
     /// pipeline as <c>LaunchAsync(profile, …)</c> — including Java resolution, which may install
-    /// a runtime — and throws the same exceptions.</summary>
+    /// a runtime — and throws the same exceptions. The returned text is a preview: implementations
+    /// apply the context's censor filter, so a token appears as its replacement.</summary>
     Task<string> BuildCommandLineAsync(LaunchProfile profile, PlaceholderContext context, CancellationToken ct = default);
 
     /// <summary>Build the command line with the caller's paths and launch options. The default
-    /// overload preserves the historical behavior of resolving Java against empty paths.</summary>
+    /// overload preserves the historical behavior of resolving Java against empty paths. The
+    /// returned text is a censored preview; <see cref="DescribeLaunchAsync"/> carries the exact
+    /// arguments.</summary>
     Task<string> BuildCommandLineAsync(
         LaunchProfile profile,
         PlaceholderContext context,

@@ -61,6 +61,14 @@ public sealed record LoaderData
     /// <summary>Build the installer JAR URL for a version.</summary>
     public Func<string, string>? InstallerJarUrl { get; init; }
 
+    /// <summary>Build the Maven coordinate the installer JAR lands at (classifier <c>installer</c>).</summary>
+    public Func<string, string>? InstallerCoordinate { get; init; }
+
+    /// <summary>Build the URL of the installer JAR's published SHA-1 sidecar. When set, the
+    /// metadata source requires a well-formed digest so the installer that will execute
+    /// processors is downloaded through the verified install pipeline.</summary>
+    public Func<string, string>? InstallerJarSha1Url { get; init; }
+
     /// <summary>Extract the display number from a version (Forge: "47.4.10" out of
     /// "1.20.1-47.4.10"; NeoForge: the version itself).</summary>
     public Func<string, string>? DisplayVersion { get; init; }
@@ -103,6 +111,8 @@ public sealed record LoaderData
         NameFormat = "Forge {0}",
         MavenMetadataUrl = $"{host}/net/minecraftforge/forge/maven-metadata.xml",
         InstallerJarUrl = version => $"{host}/net/minecraftforge/forge/{version}/forge-{version}-installer.jar",
+        InstallerCoordinate = version => $"net.minecraftforge:forge:{version}:installer",
+        InstallerJarSha1Url = version => $"{host}/net/minecraftforge/forge/{version}/forge-{version}-installer.jar.sha1",
         DisplayVersion = ExtractForgeNumber,
     };
 
@@ -114,6 +124,8 @@ public sealed record LoaderData
         NameFormat = "NeoForge {0}",
         MavenMetadataUrl = $"{host}/net/neoforged/neoforge/maven-metadata.xml",
         InstallerJarUrl = version => $"{host}/net/neoforged/neoforge/{version}/neoforge-{version}-installer.jar",
+        InstallerCoordinate = version => $"net.neoforged:neoforge:{version}:installer",
+        InstallerJarSha1Url = version => $"{host}/net/neoforged/neoforge/{version}/neoforge-{version}-installer.jar.sha1",
         DisplayVersion = static version => version,
     };
 

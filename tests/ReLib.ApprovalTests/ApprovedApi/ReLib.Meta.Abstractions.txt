@@ -10,11 +10,37 @@ namespace ReLib.Meta.Abstractions.Components
         Assets = 3,
         Patch = 4,
     }
+    public sealed class InstallerDataValue : System.IEquatable<ReLib.Meta.Abstractions.Components.InstallerDataValue>
+    {
+        public InstallerDataValue() { }
+        public string? Client { get; init; }
+        public string? Server { get; init; }
+    }
+    public sealed class InstallerProcessor : System.IEquatable<ReLib.Meta.Abstractions.Components.InstallerProcessor>
+    {
+        public InstallerProcessor() { }
+        public System.Collections.Generic.IReadOnlyList<string> Arguments { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> Classpath { get; init; }
+        public required string Jar { get; init; }
+        public System.Collections.Generic.IReadOnlyDictionary<string, string> Outputs { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> Sides { get; init; }
+    }
+    public sealed class InstallerProfile : System.IEquatable<ReLib.Meta.Abstractions.Components.InstallerProfile>
+    {
+        public InstallerProfile() { }
+        public System.Collections.Generic.IReadOnlyDictionary<string, ReLib.Meta.Abstractions.Components.InstallerDataValue> Data { get; init; }
+        public required string Id { get; init; }
+        public required ReLib.Meta.Abstractions.Libraries.LibraryEntry InstallerJar { get; init; }
+        public string? MinecraftVersion { get; init; }
+        public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Components.InstallerProcessor> Processors { get; init; }
+        public string? Version { get; init; }
+    }
     public sealed class LaunchFragment : System.IEquatable<ReLib.Meta.Abstractions.Components.LaunchFragment>
     {
         public LaunchFragment() { }
         public System.Collections.Generic.IReadOnlyList<string> Agents { get; init; }
         public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Components.RuledArgument> GameArguments { get; init; }
+        public ReLib.Meta.Abstractions.Components.InstallerProfile? Installer { get; init; }
         public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LibraryEntry> InstallerLibraries { get; init; }
         public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Components.RuledArgument> JvmArguments { get; init; }
         public string? LaunchTarget { get; init; }
@@ -22,6 +48,7 @@ namespace ReLib.Meta.Abstractions.Components
         public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LibraryEntry> Libraries { get; init; }
         public string? MainClass { get; init; }
         public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LibraryEntry> ModuleLibraries { get; init; }
+        public bool RequiresInstallerProcessing { get; init; }
         public ReLib.Meta.Abstractions.Components.LaunchTier? Tier { get; init; }
         public System.Collections.Generic.IReadOnlyList<string> Tweakers { get; init; }
     }
@@ -218,12 +245,14 @@ namespace ReLib.Meta.Abstractions.Profiles
         public long? ClientJarSize { get; init; }
         public string? ClientJarUrl { get; init; }
         public System.Collections.Generic.IReadOnlyList<string> GameArguments { get; init; }
+        public ReLib.Meta.Abstractions.Components.InstallerProfile? Installer { get; init; }
         public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LibraryEntry> InstallerLibraries { get; init; }
         public ReLib.Meta.Abstractions.Profiles.JavaRequirement? JavaRequirement { get; init; }
         public System.Collections.Generic.IReadOnlyList<string> JvmArguments { get; init; }
         public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LibraryEntry> Libraries { get; init; }
         public required string MainClass { get; init; }
         public System.Collections.Generic.IReadOnlyList<ReLib.Meta.Abstractions.Libraries.LibraryEntry> ModuleLibraries { get; init; }
+        public bool RequiresInstallerProcessing { get; init; }
         public ReLib.Meta.Abstractions.Components.LaunchTier Tier { get; init; }
         public System.Collections.Generic.IReadOnlySet<string> Traits { get; init; }
     }

@@ -21,10 +21,10 @@
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <MinVerTagPrefix>v</MinVerTagPrefix>
     <MinVerDefaultPreReleaseIdentifiers>preview.0</MinVerDefaultPreReleaseIdentifiers>
-    <!-- Held at the starting version until the first push to a remote. There are no tags yet, so
-         MinVer would otherwise derive a version from commit height and every local pack would
-         produce a different number. Delete this line once the repo has a remote and a
-         v0.1.0-preview.1 tag: MinVer then takes over from the tags, which is the point of it. -->
+    <!-- Local packs keep the published 0.1.0-preview.1 identity so a source-built bundle binds the
+         same ReLib.Meta.Abstractions assembly the first NuGet package published (the pin in that
+         project's csproj is the other half). release.yml overrides this from the tag, and both
+         pins are removed together once the next public release establishes a new binding baseline. -->
     <MinVerVersionOverride>0.1.0-preview.1</MinVerVersionOverride>
   </PropertyGroup>
   <ItemGroup>

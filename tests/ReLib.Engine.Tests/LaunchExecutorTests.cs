@@ -8,8 +8,10 @@ using ReLib.Engine.Abstractions.Process;
 using ReLib.Engine.Launch;
 using ReLib.Engine.Launch.Tiers;
 using ReLib.Engine.Placeholders;
+using ReLib.Engine.Process;
 using ReLib.Engine.Traits;
 using ReLib.Meta.Abstractions.Components;
+using ReLib.Meta.Abstractions.Libraries;
 using ReLib.Meta.Abstractions.Profiles;
 
 namespace ReLib.Engine.Tests;
@@ -426,5 +428,185 @@ public class LaunchExecutorTests
         if (context.GamePaths.ClientJarPath != null)
             entries.Add(context.GamePaths.ClientJarPath);
         return string.Join(Path.PathSeparator, entries);
+    }
+
+    // ── loader readiness ────────────────────────────────────────
+
+    [Fact]
+    public async Task ProfileRequiringInstallerProcessors_IsRefusedByDefault()
+    {
+        var java = Substitute.For<IJavaRuntimeService>();
+        var launcher = new RecordingLauncher();
+        var executor = CreateExecutor(java, launcher);
+        var profile = CreateProfile() with { RequiresInstallerProcessing = true };
+
+        var act = () => executor.DescribeLaunchAsync(
+            profile, CreateContext(javaPath: "/usr/bin/java"), new PathsConfig());
+
+        await act.Should().ThrowAsync<LoaderInstallationRequiredException>()
+            .WithMessage("*AllowPreinstalledLoader*");
+        launcher.LastConfig.Should().BeNull();
+        await java.DidNotReceive().InspectAsync(
+            Arg.Any<string>(), Arg.Any<JavaRequirement>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ProfileRequiringInstallerProcessors_DescribesWhenTheCallerOptsIn()
+    {
+        var launcher = new RecordingLauncher();
+        var executor = CreateExecutor(launcher: launcher);
+        var profile = CreateProfile() with { RequiresInstallerProcessing = true };
+
+        var config = await executor.DescribeLaunchAsync(
+            profile,
+            CreateContext(javaPath: "/usr/bin/java"),
+            new PathsConfig(),
+            new LaunchOptions { AllowPreinstalledLoader = true });
+
+        config.JavaPath.Should().Be("/usr/bin/java");
+        launcher.LastConfig.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task UnreadyProfile_IsRefusedBeforeAPreLaunchHookRuns()
+    {
+        var shell = Substitute.For<IShellCommandRunner>();
+        var executor = CreateExecutor(shellRunner: shell);
+        var profile = CreateProfile() with { RequiresInstallerProcessing = true };
+        var options = new LaunchOptions { PreLaunchCommand = "touch should-not-run" };
+
+        var act = () => executor.LaunchAsync(
+            profile, CreateContext(javaPath: "/usr/bin/java"), new PathsConfig(), options);
+
+        await act.Should().ThrowAsync<LoaderInstallationRequiredException>();
+        await shell.DidNotReceive().RunAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task LaunchOptions_StreamingSinkAndCaptureFlagReachTheConfig()
+    {
+        var sink = new CapturingProgress<ProcessOutputLine>();
+        var executor = CreateExecutor();
+
+        var config = await executor.DescribeLaunchAsync(
+            CreateProfile(),
+            CreateContext(javaPath: "/usr/bin/java"),
+            new PathsConfig(),
+            new LaunchOptions { OutputProgress = sink, CaptureOutput = false });
+
+        config.OutputProgress.Should().BeSameAs(sink);
+        config.CaptureOutput.Should().BeFalse();
+    }
+
+    private sealed class CapturingProgress<T> : IProgress<T>
+    {
+        public void Report(T value) { }
+    }
+
+    [Fact]
+    public async Task CustomContextWithoutAFilter_StillCensorsTheSessionToken()
+    {
+        var executor = CreateExecutor();
+        var context = CreateContext(javaPath: "/usr/bin/java") with
+        {
+            Player = new PlayerPlaceholders
+            {
+                Name = "Player1",
+                AccessToken = "SECRET-TOKEN",
+                Uuid = "11111111-2222-3333-4444-555555555555",
+            },
+        };
+        var profile = CreateProfile(
+            gameArgs: ["--accessToken", "${auth_access_token}", "--uuid", "${auth_uuid}"]);
+
+        var config = await executor.DescribeLaunchAsync(profile, context, new PathsConfig());
+
+        config.CensorFilter.Should().NotBeNull();
+        config.CensorFilter!.Should().ContainKey("SECRET-TOKEN");
+        var preview = new ProcessLauncher().BuildCommandLine(config);
+        preview.Should().NotContain("SECRET-TOKEN");
+        preview.Should().Contain("<access_token>");
+    }
+
+    [Fact]
+    public async Task OfflineSentinelToken_IsNotAutoCensored()
+    {
+        var executor = CreateExecutor();
+        var context = CreateContext(javaPath: "/usr/bin/java") with
+        {
+            Player = new PlayerPlaceholders
+            {
+                Name = "Player1",
+                AccessToken = "0",
+                Uuid = "11111111-2222-3333-4444-555555555555",
+            },
+        };
+        var profile = CreateProfile(
+            gameArgs: ["--version", "1.20.4", "--accessToken", "${auth_access_token}"]);
+
+        var config = await executor.DescribeLaunchAsync(profile, context, new PathsConfig());
+
+        config.CensorFilter.Should().NotBeNull();
+        config.CensorFilter!.Should().NotContainKey("0");
+        var preview = new ProcessLauncher().BuildCommandLine(config);
+        preview.Should().Contain("1.20.4");
+        preview.Should().Contain("--accessToken 0");
+    }
+
+    [Fact]
+    public async Task InstallerProcessedProfile_LaunchesWithoutThePreinstalledOptIn()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "relib-ready-" + Guid.NewGuid().ToString("N"));
+        var gameDir = Path.Combine(root, "instance");
+        var libraryDir = Path.Combine(root, "libraries");
+        var patched = Path.Combine(
+            libraryDir,
+            "net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-client.jar");
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(patched)!);
+            await File.WriteAllTextAsync(patched, "patched");
+
+            var installer = new InstallerProfile
+            {
+                Id = "net.minecraftforge:1.20.1-47.4.10",
+                MinecraftVersion = "1.20.1",
+                InstallerJar = LibraryEntry.FromDirectUrl(
+                    "net.minecraftforge:forge:1.20.1-47.4.10:installer",
+                    "https://example.invalid/installer.jar"),
+                Data = new Dictionary<string, InstallerDataValue>(StringComparer.Ordinal)
+                {
+                    ["PATCHED"] = new()
+                    {
+                        Client = "[net.minecraftforge:forge:1.20.1-47.4.10:client]",
+                    },
+                },
+            };
+            var profile = CreateProfile() with
+            {
+                RequiresInstallerProcessing = true,
+                Installer = installer,
+            };
+            var context = CreateContext(javaPath: "/usr/bin/java", gamePaths: new GamePathsPlaceholders
+            {
+                GameDirectory = gameDir,
+                AssetsRoot = Path.Combine(gameDir, "assets"),
+                AssetsIndexName = "1.20",
+                NativesDirectory = Path.Combine(gameDir, "natives"),
+                LibraryDirectory = libraryDir,
+            });
+
+            var config = await CreateExecutor().DescribeLaunchAsync(
+                profile, context, new PathsConfig());
+
+            config.JavaPath.Should().Be("/usr/bin/java");
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+            catch (IOException) { /* best effort */ }
+        }
     }
 }

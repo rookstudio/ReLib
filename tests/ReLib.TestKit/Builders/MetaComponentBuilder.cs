@@ -27,6 +27,7 @@ public sealed class MetaComponentBuilder
     private List<string> _tweakers = new();
     private List<string> _agents = new();
     private string? _launchTarget;
+    private bool _requiresInstallerProcessing;
     private JavaRequirement? _javaRequirement;
     private AssetEntry? _assetEntry;
     private string? _releaseTime;
@@ -64,6 +65,7 @@ public sealed class MetaComponentBuilder
     public MetaComponentBuilder WithTweakers(params string[] tweakers) { _tweakers.AddRange(tweakers); return this; }
     public MetaComponentBuilder WithAgents(params string[] agents) { _agents.AddRange(agents); return this; }
     public MetaComponentBuilder WithLaunchTarget(string target) { _launchTarget = target; return this; }
+    public MetaComponentBuilder WithRequiresInstallerProcessing(bool required = true) { _requiresInstallerProcessing = required; return this; }
     public MetaComponentBuilder WithJavaRequirement(JavaRequirement? req) { _javaRequirement = req; return this; }
     public MetaComponentBuilder WithAssetEntry(AssetEntry? asset) { _assetEntry = asset; return this; }
     public MetaComponentBuilder WithReleaseTime(string time) { _releaseTime = time; return this; }
@@ -87,6 +89,7 @@ public sealed class MetaComponentBuilder
             Tweakers = _tweakers.AsReadOnly(),
             Agents = _agents.AsReadOnly(),
             LaunchTarget = _launchTarget,
+            RequiresInstallerProcessing = _requiresInstallerProcessing,
         };
 
         return new MetaComponent

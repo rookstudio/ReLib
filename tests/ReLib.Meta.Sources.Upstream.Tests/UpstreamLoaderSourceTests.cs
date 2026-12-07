@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using FluentAssertions;
 using ReLib.Meta.Abstractions.Components;
+using ReLib.Meta.Abstractions.Sourcing;
 using ReLib.Meta.Sources.Upstream.Loader;
 using ReLib.Meta.Sources.Upstream.Shared;
 
@@ -226,5 +227,130 @@ public class UpstreamLoaderSourceTests
     public void LaunchTierRules_ClassifiesMainClass(string? mainClass, LaunchTier? expected)
     {
         LaunchTierRules.DetermineTier(mainClass).Should().Be(expected);
+    }
+
+    [Fact]
+    public void MavenLoader_RequiresProcessorsForForge113PlusAndNeoForge()
+    {
+        using var http = new HttpClient(new StubHandler(new Dictionary<string, string>()));
+        var forge = new UpstreamLoaderSource(LoaderData.Forge(), http);
+        var neoForge = new UpstreamLoaderSource(LoaderData.NeoForge(), http);
+
+        forge.RequiresInstallerProcessing("1.12.2-14.23.5.2860").Should().BeFalse(
+            "legacy Forge ships a complete LaunchWrapper profile and needs no processors");
+        forge.RequiresInstallerProcessing("1.13.2-25.0.219").Should().BeTrue();
+        forge.RequiresInstallerProcessing("1.20.1-47.4.10").Should().BeTrue();
+        neoForge.RequiresInstallerProcessing("20.4.251").Should().BeTrue();
+    }
+
+    [Fact]
+    public void PistonMapper_CarriesInstallerProcessingReadinessIntoTheFragment()
+    {
+        var json = new ReLib.Meta.Sources.Upstream.Mojang.Json.PistonVersionJson
+        {
+            Id = "1.20.1-forge-47.4.10",
+            MainClass = "cpw.mods.bootstraplauncher.BootstrapLauncher",
+            Libraries = [],
+        };
+
+        var component = PistonComponentMapper.MapToComponent(
+            json,
+            uid: "net.minecraftforge",
+            version: "1.20.1-47.4.10",
+            name: "Forge 47.4.10",
+            kind: ComponentKind.Loader,
+            requiresInstallerProcessing: true);
+
+        component.Fragment!.RequiresInstallerProcessing.Should().BeTrue();
+        component.Fragment!.Tier.Should().Be(LaunchTier.ModLauncher);
+    }
+
+    [Fact]
+    public async Task MavenLoader_Component_CarriesInstallerProfileAndToolchain()
+    {
+        const string versionJson = """
+            { "id": "1.20.1-forge-47.4.10",
+              "mainClass": "cpw.mods.bootstraplauncher.BootstrapLauncher",
+              "libraries": [] }
+            """;
+        const string installProfile = """
+            {
+              "version": "1.20.1-forge-47.4.10",
+              "minecraft": "1.20.1",
+              "data": {
+                "PATCHED": { "client": "[net.minecraftforge:forge:1.20.1-47.4.10:client]" },
+                "BINPATCH": { "client": "/data/client.lzma" }
+              },
+              "libraries": [
+                { "name": "net.minecraftforge:installertools:1.4.1",
+                  "downloads": { "artifact": { "url": "https://example.invalid/installertools.jar",
+                    "path": "net/minecraftforge/installertools/1.4.1/installertools-1.4.1.jar",
+                    "sha1": "0000000000000000000000000000000000000000", "size": 1 } } }
+              ],
+              "processors": [
+                { "jar": "net.minecraftforge:installertools:1.4.1",
+                  "classpath": [],
+                  "args": ["--task", "TEST"] }
+              ]
+            }
+            """;
+        var archive = RangeZipTestArchives.BuildZip(
+            ("version.json", versionJson),
+            ("install_profile.json", installProfile));
+        var installerUrl = LoaderData.Forge().InstallerJarUrl!("1.20.1-47.4.10");
+        var sha1 = Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(archive));
+        using var http = new HttpClient(new RangeStubHandler(
+            archive,
+            textRoutes: new Dictionary<string, string>
+            {
+                [installerUrl + ".sha1"] = sha1,
+            }));
+        var source = new UpstreamLoaderSource(LoaderData.Forge(), http);
+
+        var component = await source.GetComponentAsync(
+            "net.minecraftforge", "1.20.1-47.4.10");
+
+        component.Should().NotBeNull();
+        component!.Fragment!.RequiresInstallerProcessing.Should().BeTrue();
+        var installer = component.Fragment.Installer;
+        installer.Should().NotBeNull();
+        installer!.InstallerJar.Name.Should().Contain(":installer");
+        installer.InstallerJar.Sha1.Should().Be(sha1);
+        installer.Data["PATCHED"].Client.Should().Contain(":client]");
+        installer.Processors.Should().ContainSingle();
+        component.Fragment.InstallerLibraries.Should().Contain(
+            library => library.Name == "net.minecraftforge:installertools:1.4.1");
+    }
+
+    [Fact]
+    public async Task MavenLoader_InvalidVersionJson_IsMalformedNotMissing()
+    {
+        const string installProfile = """
+            { "spec": 1, "minecraft": "1.20.1", "processors": [] }
+            """;
+        var archive = RangeZipTestArchives.BuildZip(
+            ("version.json", "{ this is not JSON"),
+            ("install_profile.json", installProfile));
+        using var http = new HttpClient(new RangeStubHandler(archive));
+        var source = new UpstreamLoaderSource(LoaderData.Forge(), http);
+
+        var act = () => source.GetComponentAsync("net.minecraftforge", "1.20.1-47.4.10");
+
+        await act.Should().ThrowAsync<MalformedResponseException>()
+            .WithMessage("*installer metadata is not valid JSON*");
+    }
+
+    [Fact]
+    public async Task MavenLoader_InstallerWithoutVersionJson_IsMalformedNotMissing()
+    {
+        var archive = RangeZipTestArchives.BuildZip(
+            ("README.txt", "no installer metadata here"));
+        using var http = new HttpClient(new RangeStubHandler(archive));
+        var source = new UpstreamLoaderSource(LoaderData.Forge(), http);
+
+        var act = () => source.GetComponentAsync("net.minecraftforge", "1.20.1-47.4.10");
+
+        await act.Should().ThrowAsync<MalformedResponseException>()
+            .WithMessage("*contains no readable version.json*");
     }
 }

@@ -42,7 +42,10 @@ public class InstallerJarClientTests
         result.Should().NotBeNull();
         result!.Id.Should().Be("1.20.1-forge-47.4.10");
         result.MainClass.Should().Be("cpw.mods.bootstraplauncher.BootstrapLauncher");
-        handler.BytesTransferred.Should().BeLessThan(archive.Length / 10);
+        // Two ranged documents (version.json and install_profile.json) each need the central
+        // directory, so the ceiling is a little higher than a single-entry read; still a small
+        // fraction of the archive.
+        handler.BytesTransferred.Should().BeLessThan(archive.Length / 8);
     }
 
     [Fact]

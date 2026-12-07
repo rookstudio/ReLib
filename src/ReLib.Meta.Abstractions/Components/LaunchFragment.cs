@@ -44,4 +44,18 @@ public sealed record LaunchFragment
 
     /// <summary>Launch target for ModLauncher era (e.g. "forgeclient").</summary>
     public string? LaunchTarget { get; init; }
+
+    /// <summary>The official installer's processor description when this component needs one
+    /// (Forge/NeoForge 1.13+ from upstream metadata). Null for loaders whose profile is directly
+    /// launchable (vanilla, Fabric, Quilt, legacy Forge) and for meta-launcher profiles that launch
+    /// through ForgeWrapper instead.</summary>
+    public InstallerProfile? Installer { get; init; }
+
+    /// <summary>True when this loader's official installer must run its processors once before
+    /// the profile can start (Forge/NeoForge 1.13+ consumed from upstream metadata). The meta-launcher
+    /// mapper leaves this false because its curated profiles launch through ForgeWrapper, which runs
+    /// the installer in-process; <c>UpstreamLoaderSource</c> sets it because ReLib does not execute
+    /// processors. The launch pipeline refuses such a profile unless the caller states the installer
+    /// already ran.</summary>
+    public bool RequiresInstallerProcessing { get; init; }
 }

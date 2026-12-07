@@ -24,10 +24,10 @@ internal class ContextBuilder : IContextBuilder
         // would make StringBuilder.Replace throw ArgumentException later, and there
         // is nothing to censor in an empty token (e.g. offline accounts).
         var censorFilter = new Dictionary<string, string>();
-        if (!string.IsNullOrEmpty(session.AccessToken))
-            censorFilter[session.AccessToken] = "<access_token>";
-        if (!string.IsNullOrEmpty(session.Uuid))
-            censorFilter[session.Uuid] = "<uuid>";
+        if (CensorPolicy.IsCredential(session.AccessToken))
+            censorFilter[session.AccessToken!] = "<access_token>";
+        if (CensorPolicy.IsCredential(session.Uuid))
+            censorFilter[session.Uuid!] = "<uuid>";
 
         PathUtils.EnsureDirectories(paths, version);
         var gameDir = PathUtils.ResolveGameDir(paths, version);

@@ -109,6 +109,15 @@ internal sealed class ProfileMerger
             JavaRequirement = javaRequirement,
             Agents = agents.AsReadOnly(),
             ModuleLibraries = moduleLibraries,
+            // OR across fragments: one component that needs the installer's processors makes the
+            // merged launch impossible without them, regardless of what the others declare.
+            RequiresInstallerProcessing =
+                sorted.Any(c => c.Fragment?.RequiresInstallerProcessing == true),
+            // The loader is the only component that carries an installer; last non-null wins, the
+            // same rule as main class and tier.
+            Installer = sorted
+                .Select(c => c.Fragment?.Installer)
+                .LastOrDefault(installer => installer != null),
         };
     }
 

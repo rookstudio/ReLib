@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using ReLib.Engine.Abstractions.Java;
 using ReLib.Engine.Abstractions.Install;
 using ReLib.Engine.Installer;
+using ReLib.Engine.Installer.Installers;
 using ReLib.Engine.Launch;
 using ReLib.Meta.Abstractions.Profiles;
 
@@ -16,6 +17,7 @@ sealed class InstallService : IInstallService
     private readonly IGameInstaller _installer;
     private readonly IJavaRuntimeService _javaService;
     private readonly HttpClient _http;
+    private readonly InstallerProcessorExecutor _processorExecutor;
     private readonly ILogger? _logger;
 
     public InstallService(
@@ -23,12 +25,15 @@ sealed class InstallService : IInstallService
         IGameInstaller installer,
         IJavaRuntimeService javaService,
         HttpClient http,
+        IInstallerProcessorRunner processorRunner,
         ILogger<InstallService>? logger = null)
     {
         _extractor = extractor ?? throw new ArgumentNullException(nameof(extractor));
         _installer = installer ?? throw new ArgumentNullException(nameof(installer));
         _javaService = javaService ?? throw new ArgumentNullException(nameof(javaService));
         _http = http ?? throw new ArgumentNullException(nameof(http));
+        _processorExecutor = new InstallerProcessorExecutor(
+            processorRunner ?? throw new ArgumentNullException(nameof(processorRunner)), logger);
         _logger = logger;
     }
 
@@ -43,21 +48,27 @@ sealed class InstallService : IInstallService
     {
         PathUtils.EnsureDirectories(paths, version);
 
-        // Java pre-warm: ensure a runtime is available so the extractor can include its files.
-        // Optional at install time — a failure here does not abort the game-file install;
-        // the launch path re-attempts the same Java step and surfaces any failure there.
+        // Java pre-warm: ensure a runtime is available so the extractor can include its files and
+        // so official installer processors can run. A failure is tolerated for a plain game file
+        // install (the launch path re-attempts the same step), but not for a loader profile whose
+        // processors are the point of the install.
         JavaRuntimeInfo? javaInfo = null;
-        if (profile.JavaRequirement != null)
+        string? javaPath = null;
+        if (profile.JavaRequirement != null || profile.Installer != null)
         {
             try
             {
                 var java = await _javaService.ResolveAsync(
-                    profile.JavaRequirement, paths, fileProgress, byteProgress, ct)
+                    profile.JavaRequirement ?? new JavaRequirement(),
+                    paths, fileProgress, byteProgress, ct)
                     .ConfigureAwait(false);
                 javaInfo = java.Component;
+                javaPath = java.JavaPath;
             }
             catch (JavaRuntimeNotFoundException ex)
             {
+                if (profile.Installer != null)
+                    throw; // processors cannot run without Java; fail the install loudly
                 _logger?.LogWarning(ex,
                     "Java runtime unavailable at install time; launch will resolve it.");
             }
@@ -71,11 +82,29 @@ sealed class InstallService : IInstallService
         await _installer.InstallAsync(files, options, fileProgress, byteProgress, ct)
             .ConfigureAwait(false);
 
+        var gameDir = PathUtils.ResolveGameDir(paths, version);
+        var libDir = PathUtils.ResolveLibrariesDir(paths, gameDir);
+
+        // Forge/NeoForge 1.13+ profiles reference artifacts only their official installer
+        // produces. Run those processors once (idempotent) before anything launches.
+        if (profile.Installer is { } installer)
+        {
+            if (javaPath == null)
+            {
+                throw new JavaRuntimeNotFoundException(
+                    "The loader installer processors require a Java runtime, but none was resolved.");
+            }
+
+            var installerJar = Path.GetFullPath(
+                LibraryPathResolver.ResolveLocalPath(installer.InstallerJar, libDir));
+            await _processorExecutor.InstallAsync(
+                installer, gameDir, libDir, version, javaPath, installerJar, ct)
+                .ConfigureAwait(false);
+        }
+
         // Extract native .so/.dll/.dylib files from downloaded classifier JARs.
         // MUST run after InstallAsync so the JARs exist on disk for extraction.
-        var gameDir = PathUtils.ResolveGameDir(paths, version);
         var nativesDir = PathUtils.ResolveNativesDir(paths, gameDir);
-        var libDir = PathUtils.ResolveLibrariesDir(paths, gameDir);
         await GameFileExtractor.ExtractNativesAsync(profile, libDir, nativesDir, ct)
             .ConfigureAwait(false);
 

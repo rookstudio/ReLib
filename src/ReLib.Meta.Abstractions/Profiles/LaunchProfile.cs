@@ -49,4 +49,14 @@ public sealed record LaunchProfile
     /// <summary>Java agents from +agents fields.</summary>
     public IReadOnlyList<string> Agents { get; init; } = [];
 
+    /// <summary>The official installer's processor description when this profile needs one.
+    /// The install pipeline runs these once; a launch is refused until their key output exists.</summary>
+    public Components.InstallerProfile? Installer { get; init; }
+
+    /// <summary>True when the official loader installer's processors must run once before this
+    /// profile can launch (Forge/NeoForge 1.13+ from upstream metadata). The executor refuses a
+    /// launch unless the caller sets <c>LaunchOptions.AllowPreinstalledLoader</c>; a profile from
+    /// the meta-launcher source is false because ForgeWrapper executes the installer at launch.</summary>
+    public bool RequiresInstallerProcessing { get; init; }
+
 }

@@ -30,7 +30,10 @@ public class PublicApiTests
     public void AssemblyPublicApiIsStable(string approvedFileName, string assemblyName)
     {
         var assembly = Assembly.Load(new AssemblyName(assemblyName));
-        var api = assembly.GeneratePublicApi();
+        // The repository stores approvals with LF and marks every text file eol=lf. Normalize both
+        // sides because PublicApiGenerator uses AppendLine — CRLF on a Windows runner — and a
+        // line-ending difference must not be reported as an API change.
+        var api = assembly.GeneratePublicApi().ReplaceLineEndings("\n");
 
         if (Environment.GetEnvironmentVariable(RegenerateEnvVar) == "1")
         {
@@ -51,7 +54,7 @@ public class PublicApiTests
                 $"Review it, commit it as ApprovedApi/{approvedFileName}, or rerun with {RegenerateEnvVar}=1.");
         }
 
-        var approved = File.ReadAllText(approvedPath);
+        var approved = File.ReadAllText(approvedPath).ReplaceLineEndings("\n");
         Assert.Equal(approved, api);
     }
 

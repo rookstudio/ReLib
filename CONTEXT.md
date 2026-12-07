@@ -33,7 +33,8 @@ deepened module gets a name, it lands here so future reviews speak the same lang
 - **Launch module** — the deep module that owns the whole launch story: Java resolution
   (ensure + locate as one path), placeholder expansion, tier dispatch, and process start,
   plus pre/post shell hooks. Exposes two narrow calls: launch and build-command-line.
-  Both calls run the same pipeline — print mode never diverges from a real launch.
+  Both calls run the same pipeline; the printed form is the same invocation with the
+  configured censor filter applied, so a token never reaches a log or a preview.
 - **Java step** — one implementation of "make a Java runtime available": explicit path →
   ensure (install if a runtime is required and an installer is configured) → locate →
   typed exception. Single failure semantics, shared by launch and install.

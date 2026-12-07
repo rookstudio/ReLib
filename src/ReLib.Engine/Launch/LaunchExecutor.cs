@@ -5,6 +5,7 @@ using ReLib.Engine.Abstractions.Launch;
 using ReLib.Engine.Abstractions.Placeholders;
 using ReLib.Engine.Abstractions.Process;
 using ReLib.Engine.Abstractions.Traits;
+using ReLib.Engine.Installer.Installers;
 using ReLib.Engine.Launch.Tiers;
 using ReLib.Engine.Placeholders;
 using ReLib.Engine.Traits;
@@ -73,6 +74,10 @@ internal sealed class LaunchExecutor : ILaunchExecutor
         _logger?.LogInformation("Launching profile tier={Tier} mainClass={MainClass}",
             profile.Tier, profile.MainClass);
 
+        // Refuse before any side effect: a pre-launch hook must not run for a profile whose
+        // loader was never installed.
+        EnsureLaunchable(profile, options, context, paths);
+
         // Pre-launch hook
         var preLaunchCommand = options?.PreLaunchCommand;
         if (preLaunchCommand != null)
@@ -111,6 +116,10 @@ internal sealed class LaunchExecutor : ILaunchExecutor
         LaunchOptions? options = null,
         CancellationToken ct = default)
     {
+        // Refuse before Java resolution so the caller gets the actionable reason, not a JVM crash
+        // ten seconds later.
+        EnsureLaunchable(profile, options, context, paths);
+
         var javaPath = await ResolveJavaPathAsync(profile, context, paths, ct).ConfigureAwait(false);
         return AssembleConfig(profile, context, javaPath, options);
     }
@@ -149,6 +158,40 @@ internal sealed class LaunchExecutor : ILaunchExecutor
         var config = await DescribeLaunchAsync(profile, context, paths, options, ct)
             .ConfigureAwait(false);
         return _processLauncher.BuildCommandLine(config);
+    }
+
+    /// <summary>A profile that names the loader's unprocessed artifacts cannot be launched by
+    /// ReLib: no patched client or generated libraries exist yet. Both the describe and launch
+    /// paths call this before side effects, so a refusal cannot follow a pre-launch hook.
+    /// <para>The install pipeline runs the processors; once their key output exists the same
+    /// profile launches normally. <see cref="LaunchOptions.AllowPreinstalledLoader"/> remains the
+    /// escape hatch for a loader installed by its own installer into this layout.</para></summary>
+    private static void EnsureLaunchable(
+        LaunchProfile profile,
+        LaunchOptions? options,
+        PlaceholderContext context,
+        PathsConfig paths)
+    {
+        if (!profile.RequiresInstallerProcessing || options?.AllowPreinstalledLoader == true)
+            return;
+
+        if (profile.Installer is { } installer)
+        {
+            var gameDir = Path.GetFullPath(context.GamePaths.GameDirectory);
+            var libraryDir = Path.GetFullPath(
+                context.GamePaths.LibraryDirectory ?? Path.Combine(gameDir, "libraries"));
+            if (InstallerProcessorPlanner.IsPrepared(installer, gameDir, libraryDir))
+            {
+                return;
+            }
+        }
+
+        throw new LoaderInstallationRequiredException(
+            $"The loader profile '{profile.MainClass}' requires its official installer's " +
+            "processors to run once before launch (Forge/NeoForge 1.13+). Call InstallAsync for " +
+            "this profile so ReLib runs them, use the meta-launcher metadata source (ForgeWrapper " +
+            "runs the installer at launch), or set LaunchOptions.AllowPreinstalledLoader after " +
+            "running the official installer for this instance.");
     }
 
     /// <summary>The single Java path: explicit context path → ensure (when the profile declares
@@ -209,9 +252,34 @@ internal sealed class LaunchExecutor : ILaunchExecutor
             JvmArguments = jvm,
             GameArguments = game,
             WorkingDirectory = context.GamePaths.GameDirectory,
-            CensorFilter = context.Runtime.CensorFilter,
+            CensorFilter = MergeCensorFilter(context),
             EnvironmentVariables = options?.Environment,
+            OutputProgress = options?.OutputProgress,
+            CaptureOutput = options?.CaptureOutput ?? true,
         };
+    }
+
+    /// <summary>The context builder seeds the filter, but a caller may assemble its own
+    /// <see cref="PlaceholderContext"/>. The session token and UUID are known here regardless, so
+    /// they are always added: an output sink or preview must not depend on the caller having
+    /// remembered the filter.</summary>
+    private static IReadOnlyDictionary<string, string>? MergeCensorFilter(PlaceholderContext context)
+    {
+        // Always copy: the context's filter is a read-only view, and a caller may have handed in
+        // an IDictionary whose indexer throws. Mutation belongs to this local map alone.
+        var filter = context.Runtime.CensorFilter is { Count: > 0 }
+            ? new Dictionary<string, string>(context.Runtime.CensorFilter)
+            : new Dictionary<string, string>();
+
+        // A sentinel such as the offline token "0" is not a secret and must not be replaced
+        // everywhere; only a value long enough to be an issued credential is auto-added.
+        if (CensorPolicy.IsCredential(context.Player.AccessToken))
+            filter[context.Player.AccessToken!] = "<access_token>";
+
+        if (CensorPolicy.IsCredential(context.Player.Uuid))
+            filter[context.Player.Uuid!] = "<uuid>";
+
+        return filter.Count == 0 ? null : filter.AsReadOnly();
     }
 
     private static IReadOnlyList<string> SubstituteLateBound(

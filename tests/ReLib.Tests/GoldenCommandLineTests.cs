@@ -238,7 +238,7 @@ public sealed class GoldenCommandLineTests : IDisposable
             .. NativesProps(),
             // No MainClass declared + the legacyLaunch trait ⇒ merger picks the pre-1.6 entry point.
             "net.minecraft.client.Minecraft",
-            "Notch", $"token:{Token}:{Uuid}",
+            "Notch", "token:<access_token>:<uuid>",
             "--gameDir", GameDir,
             "--assetsDir", Path.Combine(GameDir, "resources"),
         ]));
@@ -291,7 +291,7 @@ public sealed class GoldenCommandLineTests : IDisposable
             "-cp", classpath,
             .. NativesProps(),
             "net.minecraft.client.Minecraft",
-            "Notch", $"token:{Token}:{Uuid}",
+            "Notch", "token:<access_token>:<uuid>",
             "--gameDir", GameDir,
             "--assetsDir", Path.Combine(GameDir, "resources"),
         ]));
@@ -331,7 +331,7 @@ public sealed class GoldenCommandLineTests : IDisposable
             .. NativesProps(),
             "net.minecraft.client.main.Main",
             "--username", "Notch",
-            "--session", $"token:{Token}:{Uuid}",
+            "--session", "token:<access_token>:<uuid>",
             "--version", "1.6.4",
             "--gameDir", GameDir,
             "--assetsDir", Path.Combine(AssetsDir, "virtual", "legacy"),
@@ -375,8 +375,8 @@ public sealed class GoldenCommandLineTests : IDisposable
             "--gameDir", GameDir,
             "--assetsDir", AssetsDir,
             "--assetIndex", "1.7.10",
-            "--uuid", Uuid,
-            "--accessToken", Token,
+            "--uuid", "<uuid>",
+            "--accessToken", "<access_token>",
             "--userType", "msa",
             "--versionType", "release",
         ]));
@@ -560,8 +560,8 @@ public sealed class GoldenCommandLineTests : IDisposable
             "--gameDir", GameDir,
             "--assetsDir", AssetsDir,
             "--assetIndex", "1.16",
-            "--uuid", Uuid,
-            "--accessToken", Token,
+            "--uuid", "<uuid>",
+            "--accessToken", "<access_token>",
             "--userType", "msa",
             "--width", "1280",
             "--height", "720",

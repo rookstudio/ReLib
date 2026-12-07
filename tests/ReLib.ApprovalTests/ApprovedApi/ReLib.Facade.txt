@@ -8,6 +8,11 @@ namespace ReLib
         public ReLib.Auth.Abstractions.IAuthenticator? Authenticator { get; init; }
         public ReLib.Auth.Abstractions.AuthSession? Session { get; init; }
     }
+    public sealed class InstallerConfig : System.IEquatable<ReLib.InstallerConfig>
+    {
+        public InstallerConfig() { }
+        public ReLib.Engine.Abstractions.Install.IInstallerProcessorRunner? ProcessorRunner { get; init; }
+    }
     public sealed class JavaConfig : System.IEquatable<ReLib.JavaConfig>
     {
         public JavaConfig() { }
@@ -64,6 +69,7 @@ namespace ReLib
         public ReLibClientOptions() { }
         public ReLib.AuthConfig Auth { get; init; }
         public System.Net.Http.HttpClient? HttpClient { get; init; }
+        public ReLib.InstallerConfig Installer { get; init; }
         public ReLib.JavaConfig Java { get; init; }
         public ReLib.LaunchPipelineConfig Launch { get; init; }
         public Microsoft.Extensions.Logging.ILoggerFactory? LoggerFactory { get; init; }

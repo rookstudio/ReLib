@@ -23,6 +23,8 @@ internal static class PistonComponentMapper
     /// <param name="order">Merge order. Vanilla -2, loaders 5-10.</param>
     /// <param name="uidPrefix">Optional: If set, prepended to library names that lack a group prefix.</param>
     /// <param name="sourceName">Source name used when a malformed field is refused.</param>
+    /// <param name="requiresInstallerProcessing">True when the loader's official installer
+    /// processors must run before this profile can start (upstream Forge/NeoForge 1.13+).</param>
     public static MetaComponent MapToComponent(
         PistonVersionJson json,
         string uid,
@@ -31,7 +33,8 @@ internal static class PistonComponentMapper
         ComponentKind kind,
         int order = 10,
         string? uidPrefix = null,
-        string sourceName = "upstream")
+        string sourceName = "upstream",
+        bool requiresInstallerProcessing = false)
     {
         if (string.IsNullOrWhiteSpace(json.MainClass))
             throw new MalformedResponseException(
@@ -45,6 +48,7 @@ internal static class PistonComponentMapper
             GameArguments = ParseArguments(json.Arguments?.Game, sourceName),
             JvmArguments = ParseArguments(json.Arguments?.Jvm, sourceName),
             Libraries = MapLibraries(json.Libraries, uidPrefix, sourceName),
+            RequiresInstallerProcessing = requiresInstallerProcessing,
         };
 
         JavaRequirement? javaReq = null;

@@ -24,10 +24,16 @@ internal sealed class ProcessLauncher : IProcessLauncher
         _logger?.LogInformation("Starting Java process: {JavaPath} mainClass={MainClass}",
             config.JavaPath, config.MainClass);
 
+        // Materialize the argument list once and reuse it for the Process.ArgumentList and the
+        // debug-log command line.
+        var args = BuildArgList(config);
+
         if (_logger?.IsEnabled(LogLevel.Debug) == true)
         {
-            var cmdLine = BuildCommandLine(config);
-            _logger?.LogDebug("Full command line: {CommandLine}", cmdLine);
+            // The formatter applies CensorFilter. The access token is an argv value, so an
+            // uncensored debug line would put it in every launcher log.
+            _logger?.LogDebug("Full command line: {CommandLine}",
+                FormatCommandLine(config, args));
         }
 
         var psi = new ProcessStartInfo
@@ -40,10 +46,6 @@ internal sealed class ProcessLauncher : IProcessLauncher
             RedirectStandardError = waitForExit,
             UseShellExecute = false,
         };
-
-        // Materialize argument list once and reuse for both the Process.ArgumentList and the
-        // debug-log command line, so BuildArgList's string array (no yield) is enumerated once.
-        var args = BuildArgList(config);
 
         // Use ArgumentList so each argument is passed and quoted individually by the runtime.
         // Never join into a single Arguments string — a lib path or a "--add-opens a/b=c" flag
@@ -117,12 +119,16 @@ internal sealed class ProcessLauncher : IProcessLauncher
             };
         }
 
-        // No CancellationToken on ReadToEndAsync: after Kill() closes the pipe, the reads
-        // complete via EOF naturally.  Passing ct here would cause a cancelled-token
-        // short-circuit in StreamReader._stream.ReadAsync when ct.IsCancellationRequested
-        // is true, throwing OperationCanceledException outside any catch block below.
-        var stdoutTask = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
-        var stderrTask = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        // No CancellationToken on the pumps: after Kill() closes the pipes, the reads complete
+        // via EOF naturally. Passing ct here would short-circuit a ReadAsync in
+        // StreamReader when ct.IsCancellationRequested is true, throwing outside any catch below.
+        // Capture is opt-out; the pumps always drain, because an undrained pipe blocks the game.
+        var stdoutCapture = config.CaptureOutput ? new StringBuilder() : null;
+        var stderrCapture = config.CaptureOutput ? new StringBuilder() : null;
+        var stdoutTask = PumpAsync(
+            process.StandardOutput, config, isError: false, stdoutCapture);
+        var stderrTask = PumpAsync(
+            process.StandardError, config, isError: true, stderrCapture);
 
         bool wasCancelled = false;
         try
@@ -133,34 +139,20 @@ internal sealed class ProcessLauncher : IProcessLauncher
         {
             wasCancelled = true;
             // process.Kill() already called by the cancellation registration.
-            // ReadToEndAsync completes via EOF once the killed process exits.
+            // The pumps complete via EOF once the killed process exits.
         }
 
-        var stdout = await stdoutTask.ConfigureAwait(false);
-        var stderr = await stderrTask.ConfigureAwait(false);
+        await stdoutTask.ConfigureAwait(false);
+        await stderrTask.ConfigureAwait(false);
+        var stdout = stdoutCapture == null ? null : config.Censor(stdoutCapture.ToString());
+        var stderr = stderrCapture == null ? null : config.Censor(stderrCapture.ToString());
         var duration = DateTime.UtcNow - startTime;
 
         // Re-throw the cancellation so callers can distinguish cancellation from normal exit.
-        // The reads above complete via EOF because Kill() was already called, but the OCE
+        // The pumps above complete via EOF because Kill() was already called, but the OCE
         // must still propagate to callers that rely on cancellation semantics.
         if (wasCancelled)
             throw new OperationCanceledException(ct);
-
-        // Apply censor filter via StringBuilder.Replace to avoid N full-string allocations.
-        if (config.CensorFilter is { Count: > 0 })
-        {
-            var sb = new StringBuilder(stdout, stdout.Length);
-            var sbErr = new StringBuilder(stderr, stderr.Length);
-            foreach (var (pattern, replacement) in config.CensorFilter)
-            {
-                if (string.IsNullOrEmpty(pattern))
-                    continue; // empty pattern would throw in StringBuilder.Replace
-                sb.Replace(pattern, replacement);
-                sbErr.Replace(pattern, replacement);
-            }
-            stdout = sb.ToString();
-            stderr = sbErr.ToString();
-        }
 
         _logger?.LogInformation("Java process exited: exitCode={ExitCode} duration={Duration:F1}s",
             process.ExitCode, duration.TotalSeconds);
@@ -183,14 +175,98 @@ internal sealed class ProcessLauncher : IProcessLauncher
         };
     }
 
-    /// <summary>Build the full command line for verification without executing.</summary>
+    /// <summary>Build the full command line for verification without executing. The result is
+    /// safe to log or show: every <see cref="ProcessLaunchConfig.CensorFilter"/> key is replaced
+    /// in the rendered text, so an access token in an argument never reaches a preview.</summary>
     public string BuildCommandLine(ProcessLaunchConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return FormatCommandLine(config, BuildArgList(config));
+    }
+
+    private static string FormatCommandLine(ProcessLaunchConfig config, string[] args)
     {
         var sb = new StringBuilder();
         sb.Append(EscapeArg(config.JavaPath));
-        foreach (var arg in BuildArgList(config))
+        foreach (var arg in args)
             sb.Append(' ').Append(EscapeArg(arg));
-        return sb.ToString();
+        return config.Censor(sb.ToString());
+    }
+
+    /// <summary>Read one child stream to EOF, reporting complete lines as they arrive and
+    /// optionally retaining the raw text. A single pump owns one stream, so its capture
+    /// builder needs no synchronization; <see cref="ProcessLaunchConfig.OutputProgress"/> is
+    /// shared between the two pumps and is documented as thread-safe.</summary>
+    private async Task PumpAsync(
+        StreamReader reader,
+        ProcessLaunchConfig config,
+        bool isError,
+        StringBuilder? capture)
+    {
+        var buffer = new char[4096];
+        var line = new StringBuilder();
+
+        while (true)
+        {
+            int read;
+            try
+            {
+                read = await reader.ReadAsync(buffer.AsMemory(), CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            catch (IOException)
+            {
+                // The process died with the pipe half-open; EOF is the same outcome for us.
+                break;
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+
+            if (read == 0)
+                break;
+
+            capture?.Append(buffer, 0, read);
+
+            for (var i = 0; i < read; i++)
+            {
+                var ch = buffer[i];
+                if (ch != '\n')
+                {
+                    line.Append(ch);
+                    continue;
+                }
+
+                EmitLine(config, isError, line);
+                line.Clear();
+            }
+        }
+
+        if (line.Length > 0)
+            EmitLine(config, isError, line);
+    }
+
+    private void EmitLine(ProcessLaunchConfig config, bool isError, StringBuilder line)
+    {
+        // A line terminator is not part of the reported text; a CR from CRLF is.
+        if (line.Length > 0 && line[^1] == '\r')
+            line.Length--;
+
+        var text = config.Censor(line.ToString());
+
+        if (config.OutputProgress is not { } progress)
+            return;
+
+        try
+        {
+            progress.Report(new ProcessOutputLine(text, isError));
+        }
+        catch (Exception ex)
+        {
+            // A console sink must not be able to fault the reader and strand the child's pipe.
+            _logger?.LogWarning(ex, "Process output sink threw; continuing to drain the stream.");
+        }
     }
 
     private static string[] BuildArgList(ProcessLaunchConfig config)

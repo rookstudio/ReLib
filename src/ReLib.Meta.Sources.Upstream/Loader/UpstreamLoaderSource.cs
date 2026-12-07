@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Xml;
+using ReLib.Meta.Abstractions;
 using ReLib.Meta.Abstractions.Sourcing;
 using ReLib.Meta.Sources.Upstream.Mojang.Json;
 using ReLib.Meta.Sources.Upstream.Shared;
@@ -198,15 +199,17 @@ public sealed class UpstreamLoaderSource : IMetaSource
     /// What this path does NOT do is run the installer's processors, so for Forge/NeoForge 1.13+
     /// the patched client JAR and the generated libraries the profile references are not produced.
     /// Those versions resolve and merge correctly but cannot launch from upstream metadata alone;
-    /// use the meta-launcher source for them until a processor runner exists.
+    /// the component therefore reports <c>RequiresInstallerProcessing</c>, and the launch pipeline
+    /// refuses it unless the caller states the official installer already ran. Use the
+    /// meta-launcher source (ForgeWrapper) for a fully autonomous launch.
     /// </remarks>
     private async Task<MetaComponent?> GetMavenComponentAsync(string version, CancellationToken ct)
     {
         var jarUrl = _data.InstallerJarUrl!(version);
-        PistonVersionJson? pistonVersion;
+        InstallerJarClient.Contents? contents;
         try
         {
-            pistonVersion = await InstallerJarClient.GetVersionJsonFromJarAsync(_http, jarUrl, ct).ConfigureAwait(false);
+            contents = await InstallerJarClient.GetContentsAsync(_http, jarUrl, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is OperationCanceledException && ct.IsCancellationRequested)
         {
@@ -216,15 +219,185 @@ public sealed class UpstreamLoaderSource : IMetaSource
         {
             throw new MetaSourceUnavailableException(_data.Uid, $"Failed to fetch installer JAR {jarUrl}", ex);
         }
-        if (pistonVersion == null) return null;
+        catch (JsonException ex)
+        {
+            throw new MalformedResponseException(_data.Uid, $"installer metadata is not valid JSON: {ex.Message}", ex);
+        }
 
-        return PistonComponentMapper.MapToComponent(
-            pistonVersion,
+        // A Maven loader whose installer has no readable version.json is broken metadata,
+        // not an absent version. Returning null here made the resolver report
+        // ComponentNotFound and hid the real installer problem.
+        if (contents?.Version == null)
+            throw new MalformedResponseException(
+                _data.Uid, $"installer {version} contains no readable version.json: {jarUrl}");
+
+        var requiresProcessing = RequiresInstallerProcessing(version);
+        InstallerProfile? installer = null;
+        var installerLibraries = new List<LibraryEntry>();
+
+        if (requiresProcessing)
+        {
+            if (contents.InstallProfile == null
+                || contents.InstallProfile.Processors is not { Count: > 0 })
+            {
+                throw new MalformedResponseException(
+                    _data.Uid,
+                    $"installer {version} needs its processors but publishes no install_profile.json processors");
+            }
+
+            var installerJar = await CreateInstallerJarAsync(version, jarUrl, ct).ConfigureAwait(false);
+            installerLibraries.Add(installerJar);
+            installerLibraries.AddRange(PistonComponentMapper.MapLibraries(
+                contents.InstallProfile.Libraries, sourceName: _data.Uid));
+            installer = MapInstallerProfile(version, installerJar, contents.InstallProfile);
+        }
+
+        var component = PistonComponentMapper.MapToComponent(
+            contents.Version,
             uid: _data.Uid,
             version: version,
             name: string.Format(CultureInfo.InvariantCulture, _data.NameFormat, _data.DisplayVersion!(version)),
             kind: _data.Kind,
-            order: _data.Order);
+            order: _data.Order,
+            requiresInstallerProcessing: requiresProcessing);
+
+        if (installer == null)
+            return component;
+
+        return component with
+        {
+            Fragment = component.Fragment! with
+            {
+                Installer = installer,
+                InstallerLibraries = installerLibraries.AsReadOnly(),
+            },
+        };
+    }
+
+    /// <summary>Build the installer JAR entry, verified against the Maven-published SHA-1 sidecar.
+    /// The installer is code the engine executes; downloading it unverified would undo the rest of
+    /// the pipeline's integrity checks.</summary>
+    private async Task<LibraryEntry> CreateInstallerJarAsync(
+        string version, string jarUrl, CancellationToken ct)
+    {
+        var coordinate = _data.InstallerCoordinate?.Invoke(version)
+            ?? throw new InvalidOperationException(
+                $"Loader '{_data.Uid}' has no installer coordinate; it cannot run processors.");
+
+        var sha1 = await GetInstallerJarSha1Async(version, ct).ConfigureAwait(false);
+        return LibraryEntry.FromDirectUrl(coordinate, jarUrl, sha1);
+    }
+
+    private async Task<string> GetInstallerJarSha1Async(string version, CancellationToken ct)
+    {
+        var sha1Url = _data.InstallerJarSha1Url?.Invoke(version)
+            ?? throw new InvalidOperationException(
+                $"Loader '{_data.Uid}' has no installer SHA-1 URL; refusing to execute an unverified installer.");
+
+        var text = await GetStringOrThrowAsync(sha1Url, ct).ConfigureAwait(false);
+
+        // Maven sidecars are either a bare digest or "<digest>  <filename>".
+        var token = text.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        if (token is not { Length: 40 } || !token.All(char.IsAsciiHexDigit))
+        {
+            throw new MalformedResponseException(
+                _data.Uid, $"installer SHA-1 sidecar is malformed: {sha1Url}");
+        }
+
+        return token.ToLowerInvariant();
+    }
+
+    private InstallerProfile MapInstallerProfile(
+        string version, LibraryEntry installerJar, InstallProfileJson installProfile)
+    {
+        var data = new Dictionary<string, InstallerDataValue>(StringComparer.Ordinal);
+        if (installProfile.Data != null)
+        {
+            foreach (var (key, value) in installProfile.Data)
+            {
+                switch (value.ValueKind)
+                {
+                    case JsonValueKind.Object:
+                        data[key] = new InstallerDataValue
+                        {
+                            Client = ReadString(value, "client"),
+                            Server = ReadString(value, "server"),
+                        };
+                        break;
+                    case JsonValueKind.String:
+                        var text = value.GetString();
+                        data[key] = new InstallerDataValue { Client = text, Server = text };
+                        break;
+                }
+            }
+        }
+
+        var processors = new List<InstallerProcessor>();
+        foreach (var processor in installProfile.Processors ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(processor.Jar))
+            {
+                throw new MalformedResponseException(
+                    _data.Uid, "an installer processor published no JAR coordinate");
+            }
+
+            processors.Add(new InstallerProcessor
+            {
+                Sides = processor.Sides?.AsReadOnly() ?? [],
+                Jar = processor.Jar,
+                Classpath = processor.Classpath?.AsReadOnly() ?? [],
+                Arguments = processor.Args?.AsReadOnly() ?? [],
+                Outputs = processor.Outputs is { Count: > 0 } outputs
+                    ? new Dictionary<string, string>(outputs, StringComparer.Ordinal)
+                    : new Dictionary<string, string>(StringComparer.Ordinal),
+            });
+        }
+
+        return new InstallerProfile
+        {
+            Id = $"{_data.Uid}:{version}",
+            Version = installProfile.Version ?? version,
+            MinecraftVersion = installProfile.Minecraft,
+            InstallerJar = installerJar,
+            Data = data.AsReadOnly(),
+            Processors = processors.AsReadOnly(),
+        };
+    }
+
+    private static string? ReadString(JsonElement value, string property) =>
+        value.TryGetProperty(property, out var element) && element.ValueKind == JsonValueKind.String
+            ? element.GetString()
+            : null;
+
+    /// <summary>Whether this maven-shape loader version needs its official installer's processors.
+    /// Forge 1.13+ and every NeoForge release do; Forge up to 1.12.2 ships a complete
+    /// LaunchWrapper profile and needs only its libraries downloaded. A custom maven-shape loader
+    /// is treated as needing processing, because guessing "no" would launch a half-installed game.</summary>
+    internal bool RequiresInstallerProcessing(string version)
+    {
+        if (!_data.IsMavenShape)
+            return false;
+
+        if (_data.Uid == WellKnownUids.NeoForge)
+            return true;
+
+        if (_data.Uid != WellKnownUids.Forge)
+            return true;
+
+        // Forge versions are "{minecraftVersion}-{forgeVersion}" (e.g. "1.20.1-47.4.10").
+        var hyphen = version.LastIndexOf('-');
+        if (hyphen <= 0)
+            return true;
+
+        var parts = version[..hyphen].Split('.');
+        if (parts.Length < 2
+            || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var major)
+            || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var minor))
+        {
+            return true;
+        }
+
+        return major > 1 || major == 1 && minor >= 13;
     }
 
     // ── Composite profile id (knot shape) ───────────────────────────────────────

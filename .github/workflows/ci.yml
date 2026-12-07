@@ -25,6 +25,25 @@ jobs:
         with:
           global-json-file: global.json
 
-      # The gate is the single authority on green: Release build plus every suite except the
-      # network-dependent Modrinth integration cases, which run in integration.yml.
+      # The gate is the single authority on green: Release build, format check, and every suite
+      # except the network-dependent Modrinth integration cases, which run in integration.yml.
       - run: ./gate.sh
+
+  build:
+    name: Build (${{ matrix.os }})
+    # Behavior is exercised by the Ubuntu gate. These legs prove the library still compiles on the
+    # other platforms it claims to support, where path and process APIs differ.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - run: dotnet build ReLib.slnx --configuration Release --nologo

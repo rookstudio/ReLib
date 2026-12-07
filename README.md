@@ -78,6 +78,17 @@ moved here.
   alternate repositories for one target; the installer tries them in order instead of losing them
   to path deduplication.
 - **Pluggable auth** — Microsoft (device-code OAuth), Ely.by; offline play via the ReLib.Auth.Offline package + explicit authenticator registration.
+- **Secret-safe process output** — the access token (`CensorFilter`) is removed from captured
+  stdio, live output lines, and `BuildCommandLine` previews. `ProcessLaunchConfig.OutputProgress`
+  streams lines while the game runs; `CaptureOutput = false` keeps a long session out of memory.
+- **Installer integrity** — downloads verify the exact declared size as well as the digest,
+  hash-less entries are surfaced and can be refused with `InstallOptions.RequireFileHashes`, and
+  retry progress no longer counts discarded attempts.
+- **Installer processors** — upstream Forge/NeoForge 1.13+ installers are fetched with their
+  Maven SHA-1, their `install_profile.json` processors are planned and executed, and the produced
+  `PATCHED` client is verified before launch. The meta-launcher path remains autonomous through
+  ForgeWrapper. A profile that still needs installer work reports
+  `LaunchProfile.RequiresInstallerProcessing`.
 - **Mod loading** — metadata providers for Modrinth and CurseForge, plus modpack importers
   (mrpack, MultiMC, CurseForge, Technic).
 - **Pure pack inspection** — `ModpackInspector` reads mrpack and Prism/MultiMC archives without
@@ -87,6 +98,25 @@ moved here.
 - **CurseForge file metadata** — `CurseForgeModProvider.GetFileMetadataAsync` returns exact size,
   digests, dependency edges, class id and provenance, so a launcher does not need a second
   CurseForge JSON parser.
+
+## Loader support
+
+ReLib resolves and installs every supported loader from upstream metadata. For modern Forge and
+NeoForge the upstream path runs the official installer processors itself; the meta-launcher path
+is still available and launches through ForgeWrapper.
+
+| Loader / version | Metadata source | Install | Launch |
+|---|---|---|---|
+| Vanilla, Fabric, Quilt, LiteLoader | upstream or meta-launcher | ReLib downloads every file | ReLib |
+| Forge ≤ 1.12.2 (LaunchWrapper) | upstream or meta-launcher | ReLib | ReLib |
+| Forge 1.13+ / NeoForge | upstream Maven | ReLib downloads the installer and libraries, verifies its SHA-1, and executes the `install_profile.json` processors | ReLib after the patched client exists |
+| Forge 1.13+ / NeoForge | meta-launcher | ReLib downloads libraries and installer tooling; ForgeWrapper runs the installer at launch | ReLib |
+
+An installer whose metadata is unreadable or whose processors are missing fails with
+`MalformedResponseException` instead of being reported as a nonexistent component. The launch
+pipeline still refuses a profile that has not produced its patched client unless
+`LaunchOptions.AllowPreinstalledLoader` says the official installer already ran elsewhere.
+`LaunchProfile.RequiresInstallerProcessing` reports which path a profile needs.
 
 ## Install
 
@@ -174,6 +204,8 @@ Console.WriteLine($"Started: {result.Started}, ExitCode: {result.ExitCode}");
 - **Launch tiers** — how Vanilla / LaunchWrapper / ModLauncher invocations are assembled.
 - **Extending** — add a new loader by contributing a metadata mapper, never by touching the
   executor (see the `ILaunchTierStrategy` seam).
+- **Security** — see [SECURITY.md](SECURITY.md) for the reporting process and the properties this
+  library is expected to keep.
 
 ## Requirements
 

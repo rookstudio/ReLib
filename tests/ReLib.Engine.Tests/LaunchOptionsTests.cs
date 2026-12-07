@@ -100,4 +100,36 @@ public class LaunchOptionsTests
         new LaunchOptions { QuickPlayServer = true, ServerPort = 25566 }
             .ToGameArguments().Should().BeEmpty();
     }
+
+    [Fact]
+    public void QuickPlay_does_not_append_a_second_port_to_an_address_that_already_has_one()
+    {
+        // A host:port address is already complete; adding ServerPort would produce
+        // "mc.example.com:25566:25566", which the client cannot parse.
+        new LaunchOptions
+        {
+            ServerAddress = "mc.example.com:25566",
+            ServerPort = 25567,
+            QuickPlayServer = true,
+        }.ToGameArguments().Should().Equal("--quickPlayMultiplayer", "mc.example.com:25566");
+
+        new LaunchOptions
+        {
+            ServerAddress = "[::1]:25566",
+            ServerPort = 25567,
+            QuickPlayServer = true,
+        }.ToGameArguments().Should().Equal("--quickPlayMultiplayer", "[::1]:25566");
+    }
+
+    [Fact]
+    public void Builder_Window_fullscreen_can_be_turned_off_again()
+    {
+        // A reused builder must not keep a flag the caller has just cleared.
+        var options = new LaunchOptionsBuilder()
+            .Window(1280, 720, fullscreen: true)
+            .Window(1280, 720, fullscreen: false)
+            .Build();
+
+        options.ToGameArguments().Should().Equal("--width", "1280", "--height", "720");
+    }
 }

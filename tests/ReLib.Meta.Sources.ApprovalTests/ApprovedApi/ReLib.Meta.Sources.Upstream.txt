@@ -87,6 +87,8 @@ namespace ReLib.Meta.Sources.Upstream.Loader
         public LoaderData() { }
         public System.Func<string, string>? DisplayVersion { get; init; }
         public string? GameVersionsUrl { get; init; }
+        public System.Func<string, string>? InstallerCoordinate { get; init; }
+        public System.Func<string, string>? InstallerJarSha1Url { get; init; }
         public System.Func<string, string>? InstallerJarUrl { get; init; }
         public bool IsMavenShape { get; }
         public ReLib.Meta.Abstractions.Components.ComponentKind Kind { get; init; }

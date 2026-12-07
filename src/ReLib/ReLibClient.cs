@@ -362,7 +362,11 @@ public sealed class ReLibClient : IDisposable
     /// is deliberate: a printed command line naming a <c>java</c> binary that does not exist would
     /// be worse than a failure. Note it resolves Java against default <see cref="PathsConfig"/>
     /// values rather than the ones a real launch would pass, so the runtime named here can differ
-    /// from the one <c>LaunchAsync(profile, …)</c> picks.</para></summary>
+    /// from the one <c>LaunchAsync(profile, …)</c> picks.</para>
+    ///
+    /// <para>The returned text is a display form: the context's censor filter is applied, so an
+    /// access token in an argument appears as its replacement. <see cref="DescribeLaunchAsync"/>
+    /// returns the exact <see cref="ProcessLaunchConfig"/> when a caller needs the raw argv.</para></summary>
     /// <exception cref="ReLib.Engine.Abstractions.Java.JavaRuntimeNotFoundException">No Java
     /// runtime could be located or installed for the profile's requirement.</exception>
     public Task<string> BuildCommandLineAsync(LaunchProfile profile, PlaceholderContext context, CancellationToken ct = default)
@@ -370,7 +374,8 @@ public sealed class ReLibClient : IDisposable
 
     /// <summary>Build the command line through the caller's own paths and launch options. This is
     /// the same assembly path as a real launch; the historical overload above keeps its
-    /// empty-paths behavior for callers that only need a printout.</summary>
+    /// empty-paths behavior for callers that only need a printout. The context's censor filter is
+    /// applied to the returned preview.</summary>
     public Task<string> BuildCommandLineAsync(
         LaunchProfile profile,
         PlaceholderContext context,

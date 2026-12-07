@@ -10,8 +10,7 @@ This file covers what is specific to ReLib.
 ```bash
 git clone https://github.com/rookstudio/ReLib.git
 cd ReLib
-dotnet build ReLib.slnx
-dotnet test
+./gate.sh
 ```
 
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). `global.json` pins
@@ -22,13 +21,14 @@ Please do not send multi-targeting PRs.
 
 ## The three gates
 
-CI runs `build`, `test`, and a format check. All three must be green, and you can reproduce every
-one of them locally:
+CI runs the same three checks through one script: build, format, and tests (excluding the
+network-dependent Modrinth cases, which have a scheduled workflow). Reproduce them locally with:
 
 ```bash
-dotnet build ReLib.slnx              # gate 1 — must be warning-free
-dotnet test                          # gate 2
-dotnet format --verify-no-changes    # gate 3 — must print nothing
+./gate.sh                            # the authority: all three checks
+dotnet build ReLib.slnx              # build only — must be warning-free
+dotnet format ReLib.slnx --verify-no-changes   # format only — must print nothing
+dotnet test ReLib.slnx --filter "Category!=Integration" -m:1  # tests only
 ```
 
 **Gate 1 is stricter than it looks.** `Directory.Build.props` sets `TreatWarningsAsErrors=true`,

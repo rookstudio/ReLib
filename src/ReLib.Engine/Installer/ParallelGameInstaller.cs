@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Threading.Tasks.Dataflow;
 using Microsoft.Extensions.Logging;
@@ -81,18 +81,28 @@ internal sealed class ParallelGameInstaller : IGameInstaller
             downloader = _maxDownloader;
         // DownloadRetryCount = 0 means "one attempt, no retries", not "zero attempts".
         var retries = Math.Max(1, options?.DownloadRetryCount ?? _maxRetries);
+        var readTimeout = options?.DownloadReadTimeout ?? TimeSpan.FromSeconds(60);
 
         _logger?.LogInformation("Installing {FileCount} files (checker={Checkers}, downloader={Downloaders}, retries={Retries})",
             totalFiles, checker, downloader, retries);
 
         // Entries without a digest are downloaded on trust: a corrupted local copy is not detected
-        // as stale, so it is never repaired. Surface how many there are rather than staying silent.
-        var unverifiable = allFiles.Count(f => string.IsNullOrEmpty(f.Hash));
-        if (unverifiable > 0)
+        // as stale, so it is never repaired. Surface every such entry rather than staying silent,
+        // and let a caller that treats integrity as a promise refuse the install outright.
+        var unverifiable = allFiles.Where(f => string.IsNullOrEmpty(f.Hash)).ToList();
+        if (unverifiable.Count > 0)
         {
-            _logger?.LogDebug(
+            if (options?.RequireFileHashes == true)
+            {
+                throw new InvalidDataException(
+                    $"Install refused: {unverifiable.Count} of {totalFiles} files carry no digest " +
+                    $"(first: '{unverifiable[0].Name}'). RequireFileHashes is set, so an unverified " +
+                    "download is not acceptable.");
+            }
+
+            _logger?.LogWarning(
                 "{Unverifiable} of {FileCount} files carry no digest; their integrity is not verified",
-                unverifiable, totalFiles);
+                unverifiable.Count, totalFiles);
         }
 
         // Report queued for every file
@@ -100,12 +110,7 @@ internal sealed class ParallelGameInstaller : IGameInstaller
             fileProgress?.Report(new FileProgress(totalFiles, 0, f.Name));
 
         var completedFiles = 0;
-        // trackAllValues: the aggregate below reads .Values, which throws on a ThreadLocal
-        // constructed without it. Every test run before this flag existed never passed
-        // byteProgress, so the reading path was dead code — and a real caller with a byte
-        // progress bar hit InvalidOperationException at install completion instead.
-        using var progressStorage = new ThreadLocal<ByteProgress>(
-            () => new ByteProgress(0, 0), trackAllValues: true);
+        var tracker = byteProgress == null ? null : new ByteProgressTracker(byteProgress);
 
         // Build pipeline: TransformBlock (checker) → ActionBlock (downloader)
         var checkBlock = new TransformBlock<GameFileEntry, (GameFileEntry, bool)>(
@@ -123,7 +128,7 @@ internal sealed class ParallelGameInstaller : IGameInstaller
                 var (file, needUpdate) = tuple;
 
                 if (needUpdate)
-                    await DownloadFileAsync(file, progressStorage, retries, ct).ConfigureAwait(false);
+                    await DownloadFileAsync(file, tracker, retries, readTimeout, ct).ConfigureAwait(false);
 
                 // Always run post-tasks (e.g. chmod even for cached files)
                 await RunPostTasksAsync(file, ct).ConfigureAwait(false);
@@ -131,18 +136,6 @@ internal sealed class ParallelGameInstaller : IGameInstaller
                 // Report file progress on completion
                 var done = Interlocked.Increment(ref completedFiles);
                 fileProgress?.Report(new FileProgress(totalFiles, done, null));
-
-                // Byte progress is aggregated on every file completion, not once after the
-                // whole install: a byte-level progress bar would otherwise never move while
-                // files are still downloading. The snapshot is cheap (one slot per worker
-                // thread) and the total only ever grows.
-                if (byteProgress != null && progressStorage.IsValueCreated)
-                {
-                    var aggregated = progressStorage.Values
-                        .Where(p => p != null)
-                        .Aggregate(new ByteProgress(0, 0), (acc, p) => acc + p!);
-                    byteProgress.Report(aggregated);
-                }
             },
             new ExecutionDataflowBlockOptions
             {
@@ -154,19 +147,61 @@ internal sealed class ParallelGameInstaller : IGameInstaller
         // Link checker → downloader
         checkBlock.LinkTo(downloadBlock, new DataflowLinkOptions { PropagateCompletion = true });
 
-        // Feed all files into the checker
-        foreach (var file in allFiles)
-            await checkBlock.SendAsync(file, ct).ConfigureAwait(false);
-        checkBlock.Complete();
+        // Feeding is the one place a bounded pipeline can deadlock: once the downloader stops
+        // consuming (fault, cancellation), a SendAsync waiting for capacity never returns. The
+        // completion continuation cancels the feed, and the await below then surfaces the
+        // downloader's original exception instead of hanging the install.
+        using var feedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var stopFeed = downloadBlock.Completion.ContinueWith(
+            static (_, state) =>
+            {
+                try { ((CancellationTokenSource)state!).Cancel(); }
+                catch (ObjectDisposedException) { /* install already returned */ }
+            },
+            feedCts,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
 
-        // Wait for all downloads to finish
-        await downloadBlock.Completion.ConfigureAwait(false);
+        Exception? feedFailure = null;
+        try
+        {
+            foreach (var file in allFiles)
+            {
+                if (!await checkBlock.SendAsync(file, feedCts.Token).ConfigureAwait(false))
+                    break;
+            }
+            checkBlock.Complete();
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // The downloader completed or faulted first; its exception below is the real one.
+        }
+        catch (Exception ex)
+        {
+            feedFailure = ex;
+            checkBlock.Complete();
+        }
+
+        try
+        {
+            await downloadBlock.Completion.ConfigureAwait(false);
+        }
+        catch (Exception) when (feedFailure != null)
+        {
+            // A feed failure preceded a downstream one; surface the cause, not its consequence.
+            throw feedFailure;
+        }
+
+        if (feedFailure != null)
+            throw feedFailure;
 
         _logger?.LogInformation("Installation complete: {CompletedFiles}/{TotalFiles} files",
             completedFiles, totalFiles);
 
-        // No final byte report: every file completion above already reported the aggregate,
-        // and an all-cached install has nothing byte-wise to report.
+        // A final snapshot makes "all downloads finished" observable even when the last completed
+        // file raced another worker's report. Cached-only installs have no byte progress to report.
+        tracker?.ReportFinal();
     }
 
     // Hash a stream with the algorithm the entry declares. Mojang publishes SHA-1 for everything,
@@ -184,8 +219,10 @@ internal sealed class ParallelGameInstaller : IGameInstaller
 
     private static bool NeedUpdate(GameFileEntry file)
     {
-        if (string.IsNullOrEmpty(file.Path))
-            return false;
+        if (string.IsNullOrWhiteSpace(file.Path))
+            throw new InvalidOperationException(
+                $"File '{file.Name}' has no destination path; install entries must be absolute targets.");
+
         if (!File.Exists(file.Path))
             return true;
 
@@ -193,12 +230,19 @@ internal sealed class ParallelGameInstaller : IGameInstaller
             return true;
 
         if (string.IsNullOrEmpty(file.Hash))
-            return false;
+        {
+            // No digest means the cache cannot be verified. The declared size is still a real
+            // signal: a truncated or different file is stale and is repaired, instead of being
+            // trusted forever just because its path exists.
+            return file.Size > 0 && new FileInfo(file.Path).Length != file.Size;
+        }
 
         try
         {
             using var stream = File.OpenRead(file.Path);
-            return ComputeDigest(stream, file.HashAlgorithm) != file.Hash.ToLowerInvariant();
+            return !string.Equals(
+                ComputeDigest(stream, file.HashAlgorithm), file.Hash,
+                StringComparison.OrdinalIgnoreCase);
         }
         catch
         {
@@ -208,102 +252,258 @@ internal sealed class ParallelGameInstaller : IGameInstaller
 
     private async Task DownloadFileAsync(
         GameFileEntry file,
-        ThreadLocal<ByteProgress> progressStorage,
+        ByteProgressTracker? tracker,
         int maxRetries,
+        TimeSpan readTimeout,
         CancellationToken ct)
     {
         var dir = Path.GetDirectoryName(file.Path);
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
 
-        // The expected size registers once per file, across retry attempts; chunks then add
-        // only their delta. Registering (totalBytes, progressed) on every chunk multiplied
-        // the total by the chunk count and re-counted every intermediate byte total — any
-        // real file larger than the 80 KB buffer reported inflated numbers on both counters.
-        var totalRegistered = false;
         var urls = new List<string>(1 + file.FallbackUrls.Count) { file.Url };
         urls.AddRange(file.FallbackUrls.Where(url => !string.IsNullOrWhiteSpace(url)));
         urls = urls.Distinct(StringComparer.Ordinal).ToList();
 
-        for (int attempt = 1; attempt <= maxRetries; attempt++)
+        // One transfer owns this file across every retry. A failed attempt's bytes are reset
+        // before the next attempt, so retries cannot inflate the aggregate (the old ThreadLocal
+        // progress kept every partial attempt forever). The declared total only ever grows, and
+        // completion moves the final byte count out of the active set exactly once.
+        var transfer = tracker?.Begin();
+        var completed = false;
+        try
         {
-            // A process-private temp name: two launchers installing the same shared library
-            // must not truncate each other's in-flight file before the atomic move.
-            var tempPath = file.Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
+            for (int attempt = 1; attempt <= maxRetries; attempt++)
             {
-                var url = urls[(attempt - 1) % urls.Count];
-                using var response = await _http.GetAsync(
-                    url, HttpCompletionOption.ResponseHeadersRead, ct)
-                    .ConfigureAwait(false);
-                response.EnsureSuccessStatusCode();
+                transfer?.ResetAttempt();
 
-                var totalBytes = response.Content.Headers.ContentLength ?? file.Size;
-
-                if (totalBytes > 0 && !totalRegistered)
+                // A process-private temp name: two launchers installing the same shared library
+                // must not truncate each other's in-flight file before the atomic move.
+                var tempPath = file.Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                // One timer per attempt: it starts at the request, is reset before every read,
+                // and only fires after a full read timeout without a received byte. A separate
+                // total-transfer deadline would abort a large but healthy download.
+#pragma warning disable CA2000 // using declaration is disposed on the retry `continue`; analyzer misses it
+                using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+#pragma warning restore CA2000
+                var attemptToken = attemptCts.Token;
+                try
                 {
-                    var current = progressStorage.Value ?? new ByteProgress(0, 0);
-                    progressStorage.Value = current + new ByteProgress(totalBytes, 0);
-                    totalRegistered = true;
-                }
-
-                var contentStream = await response.Content.ReadAsStreamAsync(ct)
-                    .ConfigureAwait(false);
-                await using (contentStream.ConfigureAwait(false))
-                {
-                    using var fileStream = File.Create(tempPath);
-                    if (totalBytes > 0)
+                    var url = urls[(attempt - 1) % urls.Count];
+                    HttpResponseMessage? response = null;
+                    try
                     {
-                        var buffer = new byte[81920];
-                        int bytesRead;
-                        while ((bytesRead = await contentStream.ReadAsync(buffer, ct)
-                            .ConfigureAwait(false)) > 0)
+                        if (readTimeout > TimeSpan.Zero)
+                            attemptCts.CancelAfter(readTimeout);
+                        response = await _http.GetAsync(
+                            url, HttpCompletionOption.ResponseHeadersRead, attemptToken)
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        throw new TimeoutException(
+                            $"Download of {file.Name} failed to return response headers within " +
+                            $"{readTimeout.TotalSeconds:0}s");
+                    }
+
+                    using (response)
+                    {
+                        response.EnsureSuccessStatusCode();
+
+                        var contentLength = response.Content.Headers.ContentLength ?? 0;
+                        // The declared size is authoritative; Content-Length only fills the unknown-size case,
+                        // because a proxy may report a compressed length while the body is decoded.
+                        transfer?.RegisterTotal(file.Size > 0 ? file.Size : contentLength);
+
+                        var contentStream = await response.Content.ReadAsStreamAsync(attemptToken)
+                            .ConfigureAwait(false);
+                        await using (contentStream.ConfigureAwait(false))
                         {
-                            await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), ct)
-                                .ConfigureAwait(false);
-                            var current = progressStorage.Value ?? new ByteProgress(0, 0);
-                            progressStorage.Value = current + new ByteProgress(0, bytesRead);
+                            using var fileStream = File.Create(tempPath);
+                            var buffer = new byte[81920];
+                            long written = 0;
+                            while (true)
+                            {
+                                if (readTimeout > TimeSpan.Zero)
+                                    attemptCts.CancelAfter(readTimeout);
+
+                                int bytesRead;
+                                try
+                                {
+                                    bytesRead = await contentStream.ReadAsync(buffer, attemptToken)
+                                        .ConfigureAwait(false);
+                                }
+                                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                                {
+                                    throw new TimeoutException(
+                                        $"Download of {file.Name} received no data for " +
+                                        $"{readTimeout.TotalSeconds:0}s");
+                                }
+
+                                if (bytesRead == 0)
+                                    break;
+
+                                await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), ct)
+                                    .ConfigureAwait(false);
+                                written += bytesRead;
+                                transfer?.Add(bytesRead);
+                            }
+
+                            // The publisher declared an exact size; a body of another length is not
+                            // the artifact, even when no digest was published. Hashing alone cannot
+                            // catch this for hash-less entries.
+                            if (file.Size > 0 && written != file.Size)
+                            {
+                                throw new InvalidDataException(
+                                    $"Size mismatch for {file.Name}: expected {file.Size} bytes, " +
+                                    $"received {written}");
+                            }
                         }
-                    }
-                    else
-                    {
-                        await contentStream.CopyToAsync(fileStream, ct).ConfigureAwait(false);
+
+                        // Integrity verification after download
+                        if (!string.IsNullOrEmpty(file.Hash))
+                        {
+                            using var verifyStream = File.OpenRead(tempPath);
+                            var hashString = ComputeDigest(verifyStream, file.HashAlgorithm);
+                            if (!string.Equals(hashString, file.Hash, StringComparison.OrdinalIgnoreCase))
+                            {
+                                File.Delete(tempPath);
+                                if (attempt < maxRetries) continue;
+                                throw new InvalidDataException(
+                                    $"{AlgorithmName(file.HashAlgorithm)} mismatch for {file.Name}: " +
+                                    $"expected {file.Hash}, got {hashString}");
+                            }
+                        }
+
+                        // Atomic rename — overwrite:true eliminates the TOCTOU race between
+                        // a File.Exists check + File.Delete and the subsequent File.Move.
+                        File.Move(tempPath, file.Path, overwrite: true);
+                        transfer?.Complete(new FileInfo(file.Path).Length);
+                        completed = true;
+                        return;
                     }
                 }
-
-                // Integrity verification after download
-                if (!string.IsNullOrEmpty(file.Hash))
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception ex) when (attempt < maxRetries)
                 {
-                    using var verifyStream = File.OpenRead(tempPath);
-                    var hashString = ComputeDigest(verifyStream, file.HashAlgorithm);
-                    if (hashString != file.Hash.ToLowerInvariant())
-                    {
-                        File.Delete(tempPath);
-                        if (attempt < maxRetries) continue;
-                        throw new InvalidDataException(
-                            $"{AlgorithmName(file.HashAlgorithm)} mismatch for {file.Name}: " +
-                            $"expected {file.Hash}, got {hashString}");
-                    }
+                    // Remove this attempt's partial bytes before retrying; otherwise a failed
+                    // download stays in the live aggregate and the progress bar never recovers.
+                    transfer?.ResetAttempt();
+                    _logger?.LogWarning(ex, "Download attempt {Attempt}/{MaxRetries} failed for {FileName}: {ErrorMessage}",
+                        attempt, maxRetries, file.Name, ex.Message);
                 }
+                finally
+                {
+                    try { if (File.Exists(tempPath)) File.Delete(tempPath); }
+                    catch (IOException) { /* best effort */ }
+                    catch (UnauthorizedAccessException) { /* best effort */ }
+                }
+            }
+        }
+        finally
+        {
+            if (!completed)
+                transfer?.Abort();
+        }
+    }
 
-                // Atomic rename — overwrite:true eliminates the TOCTOU race between
-                // a File.Exists check + File.Delete and the subsequent File.Move.
-                File.Move(tempPath, file.Path, overwrite: true);
+    /// <summary>Aggregates byte progress across parallel downloads without per-thread storage.
+    /// Active attempts and completed files are separate counters, so a retry can discard its
+    /// attempt's bytes without rewinding a completed file's contribution.</summary>
+    private sealed class ByteProgressTracker
+    {
+        private readonly IProgress<ByteProgress> _sink;
+        private readonly ConcurrentDictionary<long, Transfer> _active = new();
+        private long _nextId;
+        private long _total;
+        private long _completed;
+        // Incremented by every Add and decremented when a transfer leaves _active. A report must
+        // not add _completed to a scan of _active: ConcurrentDictionary enumeration can still
+        // yield an entry removed during the scan, which counted a just-completed file twice and
+        // produced a progressed total above the declared one.
+        private long _activeBytes;
 
+        public ByteProgressTracker(IProgress<ByteProgress> sink) => _sink = sink;
+
+        public Transfer Begin()
+        {
+            var transfer = new Transfer(this, Interlocked.Increment(ref _nextId));
+            _active[transfer.Id] = transfer;
+            return transfer;
+        }
+
+        public void RegisterTotal(Transfer transfer, long bytes)
+        {
+            if (bytes <= 0)
                 return;
-            }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex) when (attempt < maxRetries)
+
+            var previous = Interlocked.Read(ref transfer.RegisteredTotal);
+            if (bytes <= previous)
+                return;
+
+            Interlocked.Exchange(ref transfer.RegisteredTotal, bytes);
+            Interlocked.Add(ref _total, bytes - previous);
+            Report();
+        }
+
+        public void Complete(Transfer transfer, long bytes)
+        {
+            if (_active.TryRemove(transfer.Id, out _))
+                Interlocked.Add(ref _activeBytes, -transfer.ReadBytes());
+            Interlocked.Add(ref _completed, bytes);
+            Report();
+        }
+
+        public void Abort(Transfer transfer)
+        {
+            if (_active.TryRemove(transfer.Id, out _))
             {
-                _logger?.LogWarning(ex, "Download attempt {Attempt}/{MaxRetries} failed for {FileName}: {ErrorMessage}",
-                    attempt, maxRetries, file.Name, ex.Message);
+                Interlocked.Add(ref _activeBytes, -transfer.ReadBytes());
+                Report();
             }
-            finally
+        }
+
+        public void ReportFinal() => Report();
+
+        private void Report()
+        {
+            // Read completed before active: Complete subtracts from active before adding to
+            // completed, so this order can only undercount transiently, never duplicated bytes.
+            var progressed = Interlocked.Read(ref _completed) + Interlocked.Read(ref _activeBytes);
+            var total = Math.Max(Interlocked.Read(ref _total), progressed);
+            _sink.Report(new ByteProgress(total, progressed));
+        }
+
+        internal sealed class Transfer(ByteProgressTracker owner, long id)
+        {
+            internal long Id { get; } = id;
+            internal long RegisteredTotal;
+            private long _bytes;
+
+            internal long ReadBytes() => Interlocked.Read(ref _bytes);
+
+            public void ResetAttempt()
             {
-                try { if (File.Exists(tempPath)) File.Delete(tempPath); }
-                catch (IOException) { /* best effort */ }
-                catch (UnauthorizedAccessException) { /* best effort */ }
+                var previous = Interlocked.Exchange(ref _bytes, 0);
+                if (previous != 0)
+                    Interlocked.Add(ref owner._activeBytes, -previous);
+                owner.Report();
             }
+
+            public void RegisterTotal(long bytes) => owner.RegisterTotal(this, bytes);
+
+            public void Add(long bytes)
+            {
+                if (bytes <= 0)
+                    return;
+                Interlocked.Add(ref _bytes, bytes);
+                Interlocked.Add(ref owner._activeBytes, bytes);
+                owner.Report();
+            }
+
+            public void Complete(long bytes) => owner.Complete(this, bytes);
+
+            public void Abort() => owner.Abort(this);
         }
     }
 

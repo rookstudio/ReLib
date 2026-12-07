@@ -26,6 +26,9 @@ public sealed record ReLibClientOptions
     /// <summary>Authentication settings (session or authenticator).</summary>
     public AuthConfig Auth { get; init; } = new();
 
+    /// <summary>Official loader-installer settings.</summary>
+    public InstallerConfig Installer { get; init; } = new();
+
     /// <summary>Custom HttpClient. If null, the client owns one with a 60s default timeout.</summary>
     public HttpClient? HttpClient { get; init; }
 
@@ -50,4 +53,12 @@ public sealed record LaunchPipelineConfig
     /// (Vanilla/LaunchWrapper → plain classpath, ModLauncher → module path). Provide your
     /// own tier → strategy table to add a new loader family.</summary>
     public ILaunchTierStrategies? TierStrategies { get; init; }
+}
+
+/// <summary>Infrastructure for running official loader installer processors. The defaults run a
+/// separate Java process; a launcher that supervises processes can replace the runner.</summary>
+public sealed record InstallerConfig
+{
+    /// <summary>Custom processor runner. Null uses the built-in Java process runner.</summary>
+    public ReLib.Engine.Abstractions.Install.IInstallerProcessorRunner? ProcessorRunner { get; init; }
 }

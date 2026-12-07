@@ -46,6 +46,10 @@ namespace ReLib.Engine.Abstractions.Install
     {
         System.Threading.Tasks.Task InstallAsync(System.Collections.Generic.IEnumerable<ReLib.Engine.Abstractions.Install.GameFileEntry> files, ReLib.Engine.Abstractions.Install.InstallOptions? options = null, System.IProgress<ReLib.Engine.Abstractions.Install.FileProgress>? fileProgress = null, System.IProgress<ReLib.Engine.Abstractions.Install.ByteProgress>? byteProgress = null, System.Threading.CancellationToken ct = default);
     }
+    public interface IInstallerProcessorRunner
+    {
+        System.Threading.Tasks.Task<ReLib.Engine.Abstractions.Process.ProcessResult> RunAsync(ReLib.Engine.Abstractions.Install.InstallerProcessorRequest request, System.Threading.CancellationToken ct = default);
+    }
     public interface IUpdateTask
     {
         System.Threading.Tasks.Task ExecuteAsync(string filePath, System.Threading.CancellationToken ct);
@@ -66,9 +70,11 @@ namespace ReLib.Engine.Abstractions.Install
     public sealed class InstallOptions : System.IEquatable<ReLib.Engine.Abstractions.Install.InstallOptions>
     {
         public InstallOptions() { }
+        public System.TimeSpan DownloadReadTimeout { get; init; }
         public int DownloadRetryCount { get; init; }
         public int? MaxConcurrentDownloads { get; init; }
         public int? MaxConcurrentTasks { get; init; }
+        public bool RequireFileHashes { get; init; }
     }
     public sealed class InstallPlan : System.IEquatable<ReLib.Engine.Abstractions.Install.InstallPlan>
     {
@@ -84,6 +90,21 @@ namespace ReLib.Engine.Abstractions.Install
         public string? ItemName { get; init; }
         public string Phase { get; init; }
         public int Total { get; init; }
+    }
+    public sealed class InstallerProcessorException : System.InvalidOperationException
+    {
+        public InstallerProcessorException(string message) { }
+        public InstallerProcessorException(string message, System.Exception innerException) { }
+    }
+    public sealed class InstallerProcessorRequest : System.IEquatable<ReLib.Engine.Abstractions.Install.InstallerProcessorRequest>
+    {
+        public InstallerProcessorRequest() { }
+        public System.Collections.Generic.IReadOnlyList<string> Arguments { get; init; }
+        public required string Classpath { get; init; }
+        public required string JavaPath { get; init; }
+        public required string MainClass { get; init; }
+        public string? Name { get; init; }
+        public required string WorkingDirectory { get; init; }
     }
     public sealed class LegacyAssetMaterialization : System.IEquatable<ReLib.Engine.Abstractions.Install.LegacyAssetMaterialization>
     {
@@ -251,12 +272,16 @@ namespace ReLib.Engine.Abstractions.Launch
     public sealed class LaunchOptions : System.IEquatable<ReLib.Engine.Abstractions.Launch.LaunchOptions>
     {
         public LaunchOptions() { }
+        public bool AllowPreinstalledLoader { get; init; }
+        public bool CaptureOutput { get; init; }
         public System.Collections.Generic.IReadOnlyDictionary<string, string>? Environment { get; init; }
         public bool? Fullscreen { get; init; }
         public string? InitialMemory { get; init; }
         public string? MaxMemory { get; init; }
+        public System.IProgress<ReLib.Engine.Abstractions.Process.ProcessOutputLine>? OutputProgress { get; init; }
         public string? PostExitCommand { get; init; }
         public string? PreLaunchCommand { get; init; }
+        public bool QuickPlayServer { get; init; }
         public string? ServerAddress { get; init; }
         public ushort? ServerPort { get; init; }
         public int? WindowHeight { get; init; }
@@ -267,13 +292,22 @@ namespace ReLib.Engine.Abstractions.Launch
     public sealed class LaunchOptionsBuilder
     {
         public LaunchOptionsBuilder() { }
+        public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder AllowPreinstalledLoader(bool allow = true) { }
         public ReLib.Engine.Abstractions.Launch.LaunchOptions Build() { }
+        public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder CaptureOutput(bool capture) { }
         public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder Environment(System.Collections.Generic.IReadOnlyDictionary<string, string>? environment) { }
         public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder Memory(string? maximum, string? initial = null) { }
+        public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder OutputProgress(System.IProgress<ReLib.Engine.Abstractions.Process.ProcessOutputLine>? progress) { }
         public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder PostExitCommand(string? command) { }
         public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder PreLaunchCommand(string? command) { }
+        public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder QuickPlayServer(bool quickPlay = true) { }
         public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder Server(string? address, ushort? port = default) { }
         public ReLib.Engine.Abstractions.Launch.LaunchOptionsBuilder Window(int? width = default, int? height = default, bool fullscreen = false) { }
+    }
+    public sealed class LoaderInstallationRequiredException : System.InvalidOperationException
+    {
+        public LoaderInstallationRequiredException(string message) { }
+        public LoaderInstallationRequiredException(string message, System.Exception innerException) { }
     }
 }
 namespace ReLib.Engine.Abstractions.Placeholders
@@ -351,13 +385,22 @@ namespace ReLib.Engine.Abstractions.Process
     public sealed class ProcessLaunchConfig : System.IEquatable<ReLib.Engine.Abstractions.Process.ProcessLaunchConfig>
     {
         public ProcessLaunchConfig() { }
+        public bool CaptureOutput { get; init; }
         public System.Collections.Generic.IReadOnlyDictionary<string, string>? CensorFilter { get; init; }
         public System.Collections.Generic.IReadOnlyDictionary<string, string>? EnvironmentVariables { get; init; }
         public required System.Collections.Generic.IReadOnlyList<string> GameArguments { get; init; }
         public required string JavaPath { get; init; }
         public required System.Collections.Generic.IReadOnlyList<string> JvmArguments { get; init; }
         public required string MainClass { get; init; }
+        public System.IProgress<ReLib.Engine.Abstractions.Process.ProcessOutputLine>? OutputProgress { get; init; }
         public required string WorkingDirectory { get; init; }
+        public string Censor(string text) { }
+    }
+    public readonly struct ProcessOutputLine : System.IEquatable<ReLib.Engine.Abstractions.Process.ProcessOutputLine>
+    {
+        public ProcessOutputLine(string Text, bool IsError) { }
+        public bool IsError { get; init; }
+        public string Text { get; init; }
     }
     public sealed class ProcessResult : System.IEquatable<ReLib.Engine.Abstractions.Process.ProcessResult>
     {

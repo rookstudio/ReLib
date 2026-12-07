@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -16,6 +17,7 @@ using ReLib.Engine.Process.Shell;
 using ReLib.Engine.Abstractions.Traits;
 using ReLib.Engine.Traits;
 using ReLib.Engine.Installer;
+using ReLib.Engine.Installer.Installers;
 using ReLib.Meta.Resolution.Graph;
 using ReLib.Meta.Resolution.Merging;
 using ReLib.Meta.Resolution.SourceAggregation;
@@ -45,9 +47,19 @@ public static class ReLibClientFactory
         var logger = loggerFactory.CreateLogger<ReLibClient>();
 
         var ownsHttp = options.HttpClient == null;
-        var http = ownsHttp
-            ? new HttpClient { Timeout = DefaultHttpTimeout }
-            : options.HttpClient!;
+        HttpClient http;
+        if (ownsHttp)
+        {
+            http = new HttpClient { Timeout = DefaultHttpTimeout };
+            // Maven/Cloudflare endpoints reject a request with no product identity; every
+            // download and metadata request through this client now carries one.
+            http.DefaultRequestHeaders.UserAgent.Add(
+                new ProductInfoHeaderValue("ReLib", "0.1"));
+        }
+        else
+        {
+            http = options.HttpClient!;
+        }
 
         // Engine infrastructure
         var placeholderResolver = new PlaceholderResolver();
@@ -63,6 +75,10 @@ public static class ReLibClientFactory
         var gameInstaller = new ParallelGameInstaller(
             http,
             logger: loggerFactory.CreateLogger<ParallelGameInstaller>());
+
+        var processorRunner = options.Installer.ProcessorRunner
+            ?? new SystemInstallerProcessorRunner(
+                loggerFactory.CreateLogger<SystemInstallerProcessorRunner>());
 
         // Default runtime source chain: Mojang → Adoptium. Defaults live here, not in the installer.
         var javaSource = options.Java.RuntimeSource
@@ -105,7 +121,7 @@ public static class ReLibClientFactory
         // Services
         var extractor = new GameFileExtractor();
         var installService = new InstallService(
-            extractor, gameInstaller, javaService, http,
+            extractor, gameInstaller, javaService, http, processorRunner,
             loggerFactory.CreateLogger<InstallService>());
         var authService = new AuthService();
 

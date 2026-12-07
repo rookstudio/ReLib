@@ -105,19 +105,210 @@ public sealed class ParallelGameInstallerTests
                 options: null,
                 byteProgress: collector);
 
-            // One report per completed file: a byte-level progress bar must move while
-            // files are still downloading, not only after the whole install finishes.
-            byteReports.Count.Should().Be(files.Count);
+            // A byte-level progress bar must move while files are still downloading, and the
+            // final snapshot makes "everything finished" observable even when the last file
+            // completion raced another worker's report.
+            byteReports.Should().NotBeEmpty();
             var total = (long)payload.Length * files.Count;
-            // Snapshots are taken on parallel workers, so arrival order is not a contract.
-            // At least one snapshot has seen every chunk land; several can, since a
-            // completion racing the last chunk of another file snapshots after it. Totals
-            // register when a file starts, so several snapshots carry the full total early;
-            // nothing may overshoot either counter.
+            var final = byteReports.Last();
+            final.ProgressedBytes.Should().Be(total);
+            final.TotalBytes.Should().Be(total);
             byteReports.Select(r => r.ProgressedBytes).Max().Should().Be(total);
             byteReports.Select(r => r.TotalBytes).Max().Should().Be(total);
             byteReports.All(r => r.TotalBytes <= total && r.ProgressedBytes <= r.TotalBytes)
                 .Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+
+    // ===== integrity, exact size, retry accounting, pipeline faults =====
+
+    private sealed class SequenceHandler(params byte[][] payloads) : HttpMessageHandler
+    {
+        private int _requests;
+
+        public int RequestCount => Volatile.Read(ref _requests);
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var index = Math.Min(
+                Interlocked.Increment(ref _requests) - 1, payloads.Length - 1);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payloads[index]),
+            });
+        }
+    }
+
+    [Fact]
+    public async Task SizeMismatch_WithoutHash_IsRejected()
+    {
+        var declared = new byte[100];
+        var delivered = new byte[60];
+        var dir = Path.Combine(Path.GetTempPath(), "reinstaller-test-" + Guid.NewGuid().ToString("N"));
+        using var handler = new TrackingHandler(delivered, TimeSpan.Zero);
+        using var http = new HttpClient(handler);
+        var installer = new ParallelGameInstaller(http);
+        var file = new GameFileEntry
+        {
+            Name = "short.bin",
+            Path = Path.Combine(dir, "short.bin"),
+            Url = "http://localhost/short.bin",
+            Size = declared.Length,
+            Hash = null,
+        };
+
+        try
+        {
+            var act = () => installer.InstallAsync(
+                [file], new InstallOptions { DownloadRetryCount = 1 });
+
+            (await act.Should().ThrowAsync<InvalidDataException>())
+                .WithMessage("*Size mismatch*expected 100*received 60*");
+            handler.RequestCount.Should().Be(1);
+            File.Exists(file.Path).Should().BeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task HashlessCachedFile_WithTheWrongSize_IsRedownloaded()
+    {
+        var payload = new byte[2048];
+        var dir = Path.Combine(Path.GetTempPath(), "reinstaller-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "unhashed.bin");
+        await File.WriteAllBytesAsync(path, new byte[7]);
+        using var handler = new TrackingHandler(payload, TimeSpan.Zero);
+        using var http = new HttpClient(handler);
+        var installer = new ParallelGameInstaller(http);
+        var file = new GameFileEntry
+        {
+            Name = "unhashed.bin",
+            Path = path,
+            Url = "http://localhost/unhashed.bin",
+            Size = payload.Length,
+            Hash = null,
+        };
+
+        try
+        {
+            await installer.InstallAsync([file]);
+
+            handler.RequestCount.Should().Be(1);
+            (await File.ReadAllBytesAsync(path)).Should().Equal(payload);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RequireFileHashes_RefusesUnverifiedEntriesBeforeAnyRequest()
+    {
+        var payload = new byte[64];
+        var dir = Path.Combine(Path.GetTempPath(), "reinstaller-test-" + Guid.NewGuid().ToString("N"));
+        using var handler = new TrackingHandler(payload, TimeSpan.Zero);
+        using var http = new HttpClient(handler);
+        var installer = new ParallelGameInstaller(http);
+        var file = new GameFileEntry
+        {
+            Name = "unverified.bin",
+            Path = Path.Combine(dir, "unverified.bin"),
+            Url = "http://localhost/unverified.bin",
+            Size = payload.Length,
+            Hash = null,
+        };
+
+        try
+        {
+            var act = () => installer.InstallAsync(
+                [file], new InstallOptions { RequireFileHashes = true });
+
+            (await act.Should().ThrowAsync<InvalidDataException>())
+                .WithMessage("*carry no digest*RequireFileHashes*");
+            handler.RequestCount.Should().Be(0);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Retry_DoesNotCountTheDiscardedAttemptInAggregateProgress()
+    {
+        var payload = new byte[200_000];
+        var wrong = new byte[payload.Length];
+        wrong[0] = 1; // same length, different digest, so only verification rejects it
+        var hash = Convert.ToHexStringLower(SHA1.HashData(payload));
+        var dir = Path.Combine(Path.GetTempPath(), "reinstaller-test-" + Guid.NewGuid().ToString("N"));
+        using var handler = new SequenceHandler(wrong, payload);
+        using var http = new HttpClient(handler);
+        var installer = new ParallelGameInstaller(http);
+        var byteReports = new ConcurrentQueue<ByteProgress>();
+        var collector = new SynchronousProgress<ByteProgress>(byteReports.Enqueue);
+        var file = new GameFileEntry
+        {
+            Name = "retry.bin",
+            Path = Path.Combine(dir, "retry.bin"),
+            Url = "http://localhost/retry.bin",
+            Size = payload.Length,
+            Hash = hash,
+        };
+
+        try
+        {
+            await installer.InstallAsync(
+                [file], new InstallOptions { DownloadRetryCount = 2 }, byteProgress: collector);
+
+            handler.RequestCount.Should().Be(2);
+            byteReports.Last().ProgressedBytes.Should().Be(payload.Length,
+                "the first attempt's bytes are discarded, not added on top of the retry");
+            byteReports.Last().TotalBytes.Should().Be(payload.Length);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task FaultingDownloader_DoesNotHangABoundedFeed()
+    {
+        var payload = new byte[128];
+        var (dir, hash) = MakeFixture(payload);
+        using var handler = new TrackingHandler(payload, TimeSpan.Zero, failFirstRequests: int.MaxValue);
+        using var http = new HttpClient(handler);
+        // The smallest pipeline: once the downloader faults, the checker's bounded input is full
+        // and SendAsync must be released rather than waiting forever for capacity.
+        var installer = new ParallelGameInstaller(
+            http, maxChecker: 1, maxDownloader: 1, boundedCapacity: 1);
+        var files = Enumerable.Range(0, 64)
+            .Select(i => MakeFile(dir, hash, payload, i))
+            .ToList();
+
+        try
+        {
+            var act = async () => await installer.InstallAsync(
+                files, new InstallOptions { DownloadRetryCount = 1 });
+
+            await act.Should().ThrowAsync<HttpRequestException>()
+                .WaitAsync(TimeSpan.FromSeconds(10));
         }
         finally
         {
@@ -312,6 +503,91 @@ public sealed class ParallelGameInstallerTests
             (await act.Should().ThrowAsync<InvalidDataException>())
                 .WithMessage("SHA-256 mismatch*");
             File.Exists(Path.Combine(dir, "sha256.jar")).Should().BeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private sealed class StallingHandler : HttpMessageHandler
+    {
+        private int _requests;
+
+        public int RequestCount => Volatile.Read(ref _requests);
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _requests);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new StallingStream()),
+            });
+        }
+    }
+
+    private sealed class StallingStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(
+            byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task DownloadReadTimeout_StalledBodyRetriesThenFails()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "reinstaller-test-" + Guid.NewGuid().ToString("N"));
+        using var handler = new StallingHandler();
+        using var http = new HttpClient(handler);
+        var installer = new ParallelGameInstaller(http);
+
+        try
+        {
+            var file = new GameFileEntry
+            {
+                Name = "stalled.jar",
+                Path = Path.Combine(dir, "stalled.jar"),
+                Url = "http://localhost/stalled.jar",
+            };
+
+            var act = () => installer.InstallAsync(
+                [file],
+                new InstallOptions
+                {
+                    DownloadRetryCount = 2,
+                    DownloadReadTimeout = TimeSpan.FromMilliseconds(100),
+                });
+
+            (await act.Should().ThrowAsync<TimeoutException>())
+                .WithMessage("*received no data*");
+            handler.RequestCount.Should().Be(2);
+            File.Exists(file.Path).Should().BeFalse();
         }
         finally
         {

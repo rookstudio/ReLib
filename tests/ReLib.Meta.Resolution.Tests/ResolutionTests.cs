@@ -546,4 +546,26 @@ public sealed class ThrowingMetaSource : IMetaSource
         profile.ClientJarSha1.Should().Be(new string('a', 40));
         profile.ClientJarSize.Should().Be(26_000_000);
     }
+
+    [Fact]
+    public void Merge_RequiresInstallerProcessing_IsOrAcrossComponents()
+    {
+        var merger = new ProfileMerger();
+        var components = new List<MetaComponent>
+        {
+            new MetaComponentBuilder()
+                .WithUid("net.minecraft").WithVersion("1.20.1").WithKind(ComponentKind.Game).WithOrder(-2)
+                .WithMainClass("net.minecraft.client.main.Main")
+                .Build(),
+            new MetaComponentBuilder()
+                .WithUid("net.minecraftforge").WithVersion("1.20.1-47.4.10").WithKind(ComponentKind.Loader).WithOrder(5)
+                .WithMainClass("cpw.mods.bootstraplauncher.BootstrapLauncher")
+                .WithRequiresInstallerProcessing()
+                .Build(),
+        };
+
+        merger.Merge(components).RequiresInstallerProcessing.Should().BeTrue();
+        merger.Merge(components.Take(1).ToList()).RequiresInstallerProcessing.Should().BeFalse();
+    }
+
 }

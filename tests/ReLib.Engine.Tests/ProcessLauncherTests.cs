@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using ReLib.Engine.Abstractions.Java;
 using ReLib.Engine.Abstractions.Placeholders;
@@ -243,4 +245,168 @@ public class ProcessLauncherTests
 
         return sb.ToString();
     }
+
+    // ───────────────────── secret redaction and live output ─────────────────────
+
+    [Fact]
+    public void BuildCommandLine_CensorsEverySecretInThePreview()
+    {
+        var launcher = new ProcessLauncher();
+        var config = new ProcessLaunchConfig
+        {
+            JavaPath = "java",
+            MainClass = "M",
+            JvmArguments = ["-Dlauncher.token=SECRET-TOKEN"],
+            GameArguments = ["--accessToken", "SECRET-TOKEN"],
+            WorkingDirectory = "/tmp",
+            CensorFilter = new Dictionary<string, string>
+            {
+                ["SECRET-TOKEN"] = "<access_token>",
+            },
+        };
+
+        var cmd = launcher.BuildCommandLine(config);
+
+        cmd.Should().NotContain("SECRET-TOKEN");
+        cmd.Should().Contain("<access_token>");
+    }
+
+    [Fact]
+    public async Task DebugLog_DoesNotContainAnArgumentSecret()
+    {
+        if (OperatingSystem.IsWindows())
+            return; // /bin/sh is the fixture; Windows launches are covered by the build matrix
+
+        var logger = new CapturingLogger<ProcessLauncher>();
+        var launcher = new ProcessLauncher(logger);
+        var config = new ProcessLaunchConfig
+        {
+            JavaPath = "/bin/sh",
+            MainClass = "-c",
+            JvmArguments = [],
+            GameArguments = ["printf 'token=SECRET-TOKEN\\n'"],
+            WorkingDirectory = Path.GetTempPath(),
+            CensorFilter = new Dictionary<string, string>
+            {
+                ["SECRET-TOKEN"] = "<access_token>",
+            },
+        };
+
+        var result = await launcher.RunAsync(config);
+
+        result.ExitCode.Should().Be(0);
+        logger.Messages.Should().NotBeEmpty();
+        logger.Messages.Should().NotContain(message => message.Contains("SECRET-TOKEN", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task OutputProgress_ReceivesLinesBeforeTheProcessExits()
+    {
+        if (OperatingSystem.IsWindows())
+            return; // /bin/sh is the fixture; Windows launches are covered by the build matrix
+
+        var firstLine = new TaskCompletionSource<ProcessOutputLine>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var lines = new ConcurrentQueue<ProcessOutputLine>();
+        var sink = new SynchronousProgress<ProcessOutputLine>(line =>
+        {
+            lines.Enqueue(line);
+            if (!line.IsError)
+                firstLine.TrySetResult(line);
+        });
+
+        var config = new ProcessLaunchConfig
+        {
+            JavaPath = "/bin/sh",
+            MainClass = "-c",
+            JvmArguments = [],
+            GameArguments = ["printf 'first\\n'; sleep 2; printf 'second\\n' 1>&2"],
+            WorkingDirectory = Path.GetTempPath(),
+            OutputProgress = sink,
+        };
+
+        var run = new ProcessLauncher().RunAsync(config);
+
+        var winner = await Task.WhenAny(firstLine.Task, Task.Delay(TimeSpan.FromSeconds(1)));
+        winner.Should().BeSameAs(firstLine.Task,
+            "a line must be delivered while the child is still sleeping, not read to EOF first");
+
+        var result = await run;
+        result.Stdout.Should().Be("first\n");
+        result.Stderr.Should().Be("second\n");
+        lines.Should().Contain(line => line.Text == "first" && !line.IsError);
+        lines.Should().Contain(line => line.Text == "second" && line.IsError);
+    }
+
+    [Fact]
+    public async Task OutputSink_AlsoReceivesCensoredText()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        var lines = new ConcurrentQueue<string>();
+        var sink = new SynchronousProgress<ProcessOutputLine>(line => lines.Enqueue(line.Text));
+        var config = new ProcessLaunchConfig
+        {
+            JavaPath = "/bin/sh",
+            MainClass = "-c",
+            JvmArguments = [],
+            GameArguments = ["printf 'token=SECRET-TOKEN\\n'"],
+            WorkingDirectory = Path.GetTempPath(),
+            OutputProgress = sink,
+            CensorFilter = new Dictionary<string, string>
+            {
+                ["SECRET-TOKEN"] = "<access_token>",
+            },
+        };
+
+        var result = await new ProcessLauncher().RunAsync(config);
+
+        result.Stdout.Should().NotContain("SECRET-TOKEN");
+        lines.Should().ContainSingle().Which.Should().Be("token=<access_token>");
+    }
+
+    [Fact]
+    public async Task CaptureOutput_False_StillDrainsThePipesButReturnsNoText()
+    {
+        var launcher = new ProcessLauncher();
+        var config = new ProcessLaunchConfig
+        {
+            JavaPath = "dotnet",
+            MainClass = "--version",
+            JvmArguments = [],
+            GameArguments = [],
+            WorkingDirectory = Directory.GetCurrentDirectory(),
+            CaptureOutput = false,
+        };
+
+        var result = await launcher.RunAsync(config);
+
+        result.ExitCode.Should().Be(0);
+        result.Stdout.Should().BeNull();
+        result.Stderr.Should().BeNull();
+    }
+
+    private sealed class SynchronousProgress<T>(Action<T> onReport) : IProgress<T>
+    {
+        public void Report(T value) => onReport(value);
+    }
+
+    private sealed class CapturingLogger<T> : ILogger<T>
+    {
+        public ConcurrentQueue<string> Messages { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+            => Messages.Enqueue(formatter(state, exception));
+    }
+
 }

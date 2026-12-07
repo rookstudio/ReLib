@@ -75,11 +75,15 @@ namespace ReLib.Engine.Abstractions.Install
         public int? MaxConcurrentDownloads { get; init; }
         public int? MaxConcurrentTasks { get; init; }
         public bool RequireFileHashes { get; init; }
+        public bool ResumeDownloads { get; init; }
+        public System.TimeSpan RetryDelay { get; init; }
+        public string? VerificationCachePath { get; init; }
     }
     public sealed class InstallPlan : System.IEquatable<ReLib.Engine.Abstractions.Install.InstallPlan>
     {
         public InstallPlan() { }
         public required System.Collections.Generic.IReadOnlyList<ReLib.Engine.Abstractions.Install.InstallFile> Files { get; init; }
+        public ReLib.Engine.Abstractions.Install.InstallerProcessingPlan? Installer { get; init; }
         public ReLib.Engine.Abstractions.Install.LegacyAssetMaterialization? LegacyAssets { get; init; }
         public required System.Collections.Generic.IReadOnlyList<ReLib.Engine.Abstractions.Install.NativeLibrarySource> Natives { get; init; }
     }
@@ -90,6 +94,28 @@ namespace ReLib.Engine.Abstractions.Install
         public string? ItemName { get; init; }
         public string Phase { get; init; }
         public int Total { get; init; }
+    }
+    public sealed class InstallerDataFile : System.IEquatable<ReLib.Engine.Abstractions.Install.InstallerDataFile>
+    {
+        public InstallerDataFile() { }
+        public required string DestinationPath { get; init; }
+        public required string EntryName { get; init; }
+    }
+    public sealed class InstallerOutput : System.IEquatable<ReLib.Engine.Abstractions.Install.InstallerOutput>
+    {
+        public InstallerOutput() { }
+        public required string Path { get; init; }
+        public string? Sha1 { get; init; }
+    }
+    public sealed class InstallerProcessingPlan : System.IEquatable<ReLib.Engine.Abstractions.Install.InstallerProcessingPlan>
+    {
+        public InstallerProcessingPlan() { }
+        public required System.Collections.Generic.IReadOnlyList<ReLib.Engine.Abstractions.Install.InstallerDataFile> DataFiles { get; init; }
+        public required string InstallerJarPath { get; init; }
+        public required string MarkerPath { get; init; }
+        public string? PatchedClientPath { get; init; }
+        public required System.Collections.Generic.IReadOnlyList<ReLib.Engine.Abstractions.Install.InstallerProcessorStep> Processors { get; init; }
+        public required string WorkingDirectory { get; init; }
     }
     public sealed class InstallerProcessorException : System.InvalidOperationException
     {
@@ -105,6 +131,16 @@ namespace ReLib.Engine.Abstractions.Install
         public required string MainClass { get; init; }
         public string? Name { get; init; }
         public required string WorkingDirectory { get; init; }
+    }
+    public sealed class InstallerProcessorStep : System.IEquatable<ReLib.Engine.Abstractions.Install.InstallerProcessorStep>
+    {
+        public InstallerProcessorStep() { }
+        public required System.Collections.Generic.IReadOnlyList<string> Arguments { get; init; }
+        public required System.Collections.Generic.IReadOnlyList<string> Classpath { get; init; }
+        public required string JarPath { get; init; }
+        public string? MainClass { get; init; }
+        public required string Name { get; init; }
+        public required System.Collections.Generic.IReadOnlyList<ReLib.Engine.Abstractions.Install.InstallerOutput> Outputs { get; init; }
     }
     public sealed class LegacyAssetMaterialization : System.IEquatable<ReLib.Engine.Abstractions.Install.LegacyAssetMaterialization>
     {

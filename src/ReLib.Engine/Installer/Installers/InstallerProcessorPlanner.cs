@@ -25,6 +25,25 @@ internal sealed record InstallerPlan(
     IReadOnlyList<PlannedProcessor> Processors,
     IReadOnlyList<PlannedDataFile> DataFiles);
 
+/// <summary>A processor description that does not require its JAR to be on disk. Used by
+/// <c>DescribeInstallAsync</c>, which must not download processor artifacts just to describe them;
+/// <see cref="MainClass"/> is null until the JAR is present and its manifest can be read.</summary>
+internal sealed record DescribedProcessor(
+    string Name,
+    string JarPath,
+    string? MainClass,
+    IReadOnlyList<string> Classpath,
+    IReadOnlyList<string> Arguments,
+    IReadOnlyList<PlannedOutput> Outputs);
+
+internal sealed record DescribedInstallerPlan(
+    string InstallerJarPath,
+    string WorkingDirectory,
+    string MarkerPath,
+    string? PatchedPath,
+    IReadOnlyList<DescribedProcessor> Processors,
+    IReadOnlyList<PlannedDataFile> DataFiles);
+
 /// <summary>Expands an <see cref="InstallerProfile"/> into concrete paths and arguments, following
 /// the official installer's rules: <c>[maven]</c> values are library artifacts, quoted values are
 /// literals, everything else is extracted from the installer JAR, and <c>{KEY}</c> tokens come from
@@ -44,6 +63,55 @@ internal static class InstallerProcessorPlanner
         string installerJarPath)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        var described = Describe(profile, gameDirectory, libraryDirectory, minecraftVersion, installerJarPath);
+
+        foreach (var processor in described.Processors)
+        {
+            if (!File.Exists(processor.JarPath))
+                throw new InstallerProcessorException(
+                    $"Installer processor JAR was not downloaded: {processor.Name} ({processor.JarPath})");
+
+            foreach (var dependency in processor.Classpath.Skip(1))
+            {
+                if (!File.Exists(dependency))
+                {
+                    throw new InstallerProcessorException(
+                        $"Installer processor dependency was not downloaded for " +
+                        $"{processor.Name}: {dependency}");
+                }
+            }
+        }
+
+        var processors = described.Processors
+            .Select(processor => new PlannedProcessor(
+                Name: processor.Name,
+                MainClass: processor.MainClass
+                    ?? throw new InstallerProcessorException(
+                        $"Installer processor JAR has no readable manifest: {processor.JarPath}"),
+                Classpath: string.Join(Path.PathSeparator, processor.Classpath),
+                Arguments: processor.Arguments,
+                Outputs: processor.Outputs))
+            .ToList();
+
+        return new InstallerPlan(
+            MarkerPath: described.MarkerPath,
+            PatchedPath: described.PatchedPath,
+            Processors: processors,
+            DataFiles: described.DataFiles);
+    }
+
+    /// <summary>Describe the processor plan without requiring any artifact to exist on disk.
+    /// Paths and arguments are fully expanded; a processor's <see cref="DescribedProcessor.MainClass"/>
+    /// is null until its JAR has been downloaded and its manifest can be read. This is the
+    /// description used by <c>DescribeInstallAsync</c>, which must not download game files.</summary>
+    public static DescribedInstallerPlan Describe(
+        InstallerProfile profile,
+        string gameDirectory,
+        string libraryDirectory,
+        string minecraftVersion,
+        string installerJarPath)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
         var gameDir = Path.GetFullPath(gameDirectory);
         var libraryDir = Path.GetFullPath(libraryDirectory);
         var installerPath = Path.GetFullPath(installerJarPath);
@@ -52,7 +120,7 @@ internal static class InstallerProcessorPlanner
         var (data, dataFiles) = ResolveData(
             profile, gameDir, libraryDir, minecraftVersion, installerPath, staging);
 
-        var processors = new List<PlannedProcessor>();
+        var processors = new List<DescribedProcessor>();
         foreach (var processor in profile.Processors)
         {
             if (processor.Sides.Count > 0
@@ -60,21 +128,9 @@ internal static class InstallerProcessorPlanner
                 continue;
 
             var jarPath = LibraryPath(processor.Jar, libraryDir);
-            if (!File.Exists(jarPath))
-                throw new InstallerProcessorException(
-                    $"Installer processor JAR was not downloaded: {processor.Jar} ({jarPath})");
-
             var classpath = new List<string>(processor.Classpath.Count + 1) { jarPath };
             foreach (var coordinate in processor.Classpath)
-            {
-                var dependency = LibraryPath(coordinate, libraryDir);
-                if (!File.Exists(dependency))
-                {
-                    throw new InstallerProcessorException(
-                        $"Installer processor dependency was not downloaded: {coordinate} ({dependency})");
-                }
-                classpath.Add(dependency);
-            }
+                classpath.Add(LibraryPath(coordinate, libraryDir));
 
             var arguments = processor.Arguments
                 .Select(argument => Expand(argument, data, libraryDir))
@@ -88,15 +144,18 @@ internal static class InstallerProcessorPlanner
                     ExpandDigest(digest, data, libraryDir)));
             }
 
-            processors.Add(new PlannedProcessor(
+            processors.Add(new DescribedProcessor(
                 Name: processor.Jar,
-                MainClass: ReadMainClass(jarPath),
-                Classpath: string.Join(Path.PathSeparator, classpath),
+                JarPath: jarPath,
+                MainClass: TryReadMainClass(jarPath),
+                Classpath: classpath,
                 Arguments: arguments,
                 Outputs: outputs));
         }
 
-        return new InstallerPlan(
+        return new DescribedInstallerPlan(
+            InstallerJarPath: installerPath,
+            WorkingDirectory: gameDir,
             MarkerPath: MarkerPath(profile, gameDir),
             PatchedPath: ResolvePatchedPath(profile, libraryDir, staging),
             Processors: processors,
@@ -330,6 +389,23 @@ internal static class InstallerProcessorPlanner
     {
         var id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(profile.Id)));
         return Path.Combine(gameDir, StagingDirectoryName, id);
+    }
+
+    private static string? TryReadMainClass(string jarPath)
+    {
+        if (!File.Exists(jarPath))
+            return null;
+
+        try
+        {
+            return ReadMainClass(jarPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InstallerProcessorException)
+        {
+            // A partial/not-yet-written processor JAR must not make the description fail;
+            // execution still reads it strictly and reports the malformed manifest.
+            return null;
+        }
     }
 
     private static string ReadMainClass(string jarPath)

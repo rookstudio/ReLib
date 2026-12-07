@@ -33,7 +33,18 @@ Release notes are auto-generated from PRs and mirrored here.
 - **Engine/install:** `InstallOptions.DownloadReadTimeout` bounds how long a download may go
   without receiving a byte and retries a stalled attempt. `HttpClient.Timeout` stops at the
   response headers while the body is streamed, so a CDN that accepts a connection and then stops
-  writing previously hung `InstallAsync` indefinitely.
+  writing previously hung `InstallAsync` indefinitely. Interrupted downloads resume with an HTTP
+  range from a stable partial file, and retryable attempts use a bounded linear backoff.
+- **Engine/install:** `InstallOptions.VerificationCachePath` enables a persisted verified-file
+  cache keyed by path, digest, algorithm, exact size and last-write time; `InstallService`
+  defaults it to `<gameDir>/.relib/verified-files.json`, while a direct installer call without a
+  path remains cacheless. Cache hits avoid re-opening and re-hashing unchanged files; malformed
+  or unwritable caches fall back to hashing and never fail an install.
+- **Metadata/install:** `InstallPlan.Installer` now exposes the expanded official installer plan
+  for upstream Forge/NeoForge: processor steps, main class when the JAR is already present,
+  classpath, arguments, declared outputs, data extraction entries, marker and patched-client
+  paths. The processor completion marker now validates every declared output and staged data
+  file, not only `PATCHED`, so a partial deletion cannot be hidden by a stale marker.
 - **Launch options:** `LaunchOptionsBuilder.Window(..., fullscreen: false)` clears an earlier
   fullscreen setting; `QuickPlayServer` no longer appends a second port to an address that already
   contains one.

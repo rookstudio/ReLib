@@ -7,6 +7,7 @@ namespace ReLib.Engine.Installer;
 
 using ReLib.Engine.Abstractions.Java;
 using ReLib.Engine.Java;
+using ReLib.Engine.Installer.Installers;
 using ReLib.Engine.Installer.UpdateTasks;
 using ReLib.Engine.Launch;
 using ReLib.Engine.Abstractions.Launch;
@@ -170,16 +171,27 @@ internal sealed class GameFileExtractor : IGameFileExtractor
             }
         }
 
+        var librariesDir = Path.GetFullPath(
+            paths.LibrariesDirectory ?? Path.Combine(gameDir, "libraries"));
         var natives = DescribeNatives(
             profile,
-            paths.LibrariesDirectory ?? Path.Combine(gameDir, "libraries"),
+            librariesDir,
             gameDir,
             new HashSet<string>(
                 files.Select(file => file.RelativePath), StringComparer.OrdinalIgnoreCase));
         var legacyAssets = await DescribeLegacyAssetsAsync(
             profile, paths, gameDir, version, assetIndexCacheDir, ct).ConfigureAwait(false);
 
-        return new InstallPlan { Files = files, Natives = natives, LegacyAssets = legacyAssets };
+        var installer = InstallerProcessingPlanDescriber.Describe(
+            profile, gameDir, librariesDir, version);
+
+        return new InstallPlan
+        {
+            Files = files,
+            Natives = natives,
+            LegacyAssets = legacyAssets,
+            Installer = installer,
+        };
     }
 
     /// <inheritdoc />

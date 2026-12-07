@@ -83,12 +83,15 @@ moved here.
   streams lines while the game runs; `CaptureOutput = false` keeps a long session out of memory.
 - **Installer integrity** — downloads verify the exact declared size as well as the digest,
   hash-less entries are surfaced and can be refused with `InstallOptions.RequireFileHashes`, and
-  retry progress no longer counts discarded attempts.
+  retry progress no longer counts discarded attempts. A persisted verified-file cache
+  (`InstallOptions.VerificationCachePath`) avoids re-hashing unchanged files, interrupted
+  downloads resume from a partial with an HTTP range, and retry delays are bounded.
 - **Installer processors** — upstream Forge/NeoForge 1.13+ installers are fetched with their
   Maven SHA-1, their `install_profile.json` processors are planned and executed, and the produced
-  `PATCHED` client is verified before launch. The meta-launcher path remains autonomous through
-  ForgeWrapper. A profile that still needs installer work reports
-  `LaunchProfile.RequiresInstallerProcessing`.
+  `PATCHED` client is verified before launch. `InstallPlan.Installer` exposes the same expanded
+  processor/data/marker plan to a caller that materialises files through its own effect system.
+  The meta-launcher path remains autonomous through ForgeWrapper. A profile that still needs
+  installer work reports `LaunchProfile.RequiresInstallerProcessing`.
 - **Mod loading** — metadata providers for Modrinth and CurseForge, plus modpack importers
   (mrpack, MultiMC, CurseForge, Technic).
 - **Pure pack inspection** — `ModpackInspector` reads mrpack and Prism/MultiMC archives without

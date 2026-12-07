@@ -27,6 +27,12 @@ public sealed record InstallPlan
     /// <summary>The legacy asset materialisation for a pre-1.8 layout, or null for the modern
     /// hash-based layout (which needs none).</summary>
     public LegacyAssetMaterialization? LegacyAssets { get; init; }
+
+    /// <summary>The official installer processing plan for upstream Forge/NeoForge 1.13+, or null
+    /// when the profile has no installer. A caller that transcribes <see cref="Files"/> itself must
+    /// also execute this plan before launching; ReLib's install path does both. Processor JARs are
+    /// included in <see cref="Files"/>, so the plan can be built before any of them is downloaded.</summary>
+    public InstallerProcessingPlan? Installer { get; init; }
 }
 
 /// <summary>One file to fetch and place, relative to the game directory.</summary>

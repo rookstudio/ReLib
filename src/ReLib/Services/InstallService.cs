@@ -47,6 +47,19 @@ sealed class InstallService : IInstallService
         CancellationToken ct)
     {
         PathUtils.EnsureDirectories(paths, version);
+        var gameDir = PathUtils.ResolveGameDir(paths, version);
+
+        // A pipeline install gets the per-game-dir cache so a second run trusts files it already
+        // verified instead of hashing the whole library again. A caller can point it elsewhere or
+        // pass an empty string to opt out; a direct ParallelGameInstaller call with null is cacheless.
+        options ??= new InstallOptions();
+        if (options.VerificationCachePath is null)
+        {
+            options = options with
+            {
+                VerificationCachePath = Path.Combine(gameDir, ".relib", "verified-files.json"),
+            };
+        }
 
         // Java pre-warm: ensure a runtime is available so the extractor can include its files and
         // so official installer processors can run. A failure is tolerated for a plain game file
@@ -82,7 +95,6 @@ sealed class InstallService : IInstallService
         await _installer.InstallAsync(files, options, fileProgress, byteProgress, ct)
             .ConfigureAwait(false);
 
-        var gameDir = PathUtils.ResolveGameDir(paths, version);
         var libDir = PathUtils.ResolveLibrariesDir(paths, gameDir);
 
         // Forge/NeoForge 1.13+ profiles reference artifacts only their official installer

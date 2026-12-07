@@ -264,6 +264,125 @@ public sealed class InstallerProcessorTests
         }
     }
 
+    [Fact]
+    public async Task Executor_RerunsWhenANonPatchedDeclaredOutputIsMissing()
+    {
+        var gameDir = TempDir();
+        try
+        {
+            var patchBytes = Encoding.UTF8.GetBytes("patched-client");
+            var extraBytes = Encoding.UTF8.GetBytes("extra-artifact");
+            var libraryDir = Path.Combine(gameDir, "libraries");
+            var extraPath = Path.Combine(libraryDir, "net/minecraftforge/extra/1.0/extra-1.0.jar");
+            var extraSha1 = Convert.ToHexStringLower(SHA1.HashData(extraBytes));
+
+            var profile = CreateProfile(patchBytes);
+            var data = new Dictionary<string, InstallerDataValue>(profile.Data, StringComparer.Ordinal)
+            {
+                ["EXTRA"] = new() { Client = "'" + extraPath + "'" },
+            };
+            var processors = profile.Processors.ToArray();
+            processors[0] = processors[0] with
+            {
+                Arguments = [.. processors[0].Arguments, "--extra", "{EXTRA}"],
+                Outputs = new Dictionary<string, string>(processors[0].Outputs, StringComparer.Ordinal)
+                {
+                    ["{EXTRA}"] = "'" + extraSha1 + "'",
+                },
+            };
+            profile = profile with { Data = data, Processors = processors };
+
+            CreateFixtures(gameDir, patchBytes, out var fixtureLibraryDir, out var installerJar);
+            fixtureLibraryDir.Should().Be(libraryDir);
+
+            var runner = new MultiWritingRunner(
+                ("--out", patchBytes), ("--extra", extraBytes));
+            var executor = new InstallerProcessorExecutor(runner);
+
+            await executor.InstallAsync(
+                profile, gameDir, libraryDir, "1.20.1", "/usr/bin/java", installerJar);
+
+            runner.Calls.Should().Be(1);
+            File.Exists(extraPath).Should().BeTrue();
+
+            File.Delete(extraPath);
+
+            await executor.InstallAsync(
+                profile, gameDir, libraryDir, "1.20.1", "/usr/bin/java", installerJar);
+
+            runner.Calls.Should().Be(2,
+                "a missing declared output must not be masked by the completion marker");
+        }
+        finally
+        {
+            Cleanup(gameDir);
+        }
+    }
+
+    [Fact]
+    public async Task Executor_RestoresAStagedDataFileMissingBehindTheMarker()
+    {
+        var gameDir = TempDir();
+        try
+        {
+            var patchBytes = Encoding.UTF8.GetBytes("patched-client");
+            var profile = CreateProfile(patchBytes);
+            CreateFixtures(gameDir, patchBytes, out var libraryDir, out var installerJar);
+            var runner = new WritingRunner(outputArgument: "--out", output: patchBytes);
+            var executor = new InstallerProcessorExecutor(runner);
+
+            await executor.InstallAsync(
+                profile, gameDir, libraryDir, "1.20.1", "/usr/bin/java", installerJar);
+
+            runner.Calls.Should().Be(1);
+
+            var plan = InstallerProcessorPlanner.Create(
+                profile, gameDir, libraryDir, "1.20.1", installerJar);
+            var dataFile = plan.DataFiles.Should().ContainSingle().Subject;
+            File.Delete(dataFile.DestinationPath);
+
+            await executor.InstallAsync(
+                profile, gameDir, libraryDir, "1.20.1", "/usr/bin/java", installerJar);
+
+            // The outputs are still valid, so the processor itself is skipped; the point is that
+            // the marker no longer short-circuits the whole plan before the data extraction.
+            File.Exists(dataFile.DestinationPath).Should().BeTrue(
+                "a missing staging file must not be masked by the completion marker");
+        }
+        finally
+        {
+            Cleanup(gameDir);
+        }
+    }
+
+    private sealed class MultiWritingRunner(
+        params (string Argument, byte[] Content)[] outputs) : IInstallerProcessorRunner
+    {
+        public int Calls { get; private set; }
+
+        public Task<ProcessResult> RunAsync(
+            InstallerProcessorRequest request, CancellationToken ct = default)
+        {
+            Calls++;
+            var arguments = request.Arguments.ToArray();
+            foreach (var (argument, content) in outputs)
+            {
+                var path = arguments[Array.IndexOf(arguments, argument) + 1];
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllBytes(path, content);
+            }
+
+            return Task.FromResult(new ProcessResult
+            {
+                Started = true,
+                Successful = true,
+                ExitCode = 0,
+                Stdout = "ok",
+                Stderr = "",
+            });
+        }
+    }
+
     private sealed class FailingRunner : IInstallerProcessorRunner
     {
         public int Calls { get; private set; }

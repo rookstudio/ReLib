@@ -5,6 +5,7 @@ using ReLib.Engine.Abstractions.Install;
 using ReLib.Engine.Installer;
 using ReLib.Engine.Launch;
 using ReLib.Meta.Abstractions;
+using ReLib.Meta.Abstractions.Components;
 using ReLib.Meta.Abstractions.Libraries;
 using ReLib.Meta.Abstractions.Profiles;
 using ReLib.TestKit.Builders;
@@ -168,6 +169,78 @@ public class GameFileExtractorDescribeTests
         source.Digest.Should().Be(new string('e', 40));
         source.DigestAlgorithm.Should().Be(FileHashAlgorithm.Sha1);
         plan.Files.Select(file => file.RelativePath).Should().Contain(source.RelativePath);
+    }
+
+    [Fact]
+    public async Task Describes_installer_processors_without_downloading_their_jars()
+    {
+        using var tmp = new TempDir();
+        var gameDir = tmp.Path;
+        var assetsDir = Path.Combine(gameDir, "assets");
+        var installer = new InstallerProfile
+        {
+            Id = "net.minecraftforge:1.20.1-47.4.10",
+            InstallerJar = LibraryEntry.FromDirectUrl(
+                "net.minecraftforge:forge:1.20.1-47.4.10:installer",
+                "https://example.com/installer.jar",
+                sha1: new string('a', 40)),
+            Data = new Dictionary<string, InstallerDataValue>(StringComparer.Ordinal)
+            {
+                ["PATCHED"] = new() { Client = "[net.minecraftforge:forge:1.20.1-47.4.10:client]" },
+                ["BINPATCH"] = new() { Client = "/data/client.lzma" },
+                ["LITERAL"] = new() { Client = "'literal-value'" },
+            },
+            Processors =
+            [
+                new InstallerProcessor
+                {
+                    Jar = "net.minecraftforge:installertools:1.4.1",
+                    Classpath = ["com.google:gson:2.10.1"],
+                    Arguments =
+                    [
+                        "--root", "{ROOT}",
+                        "--bin", "{BINPATCH}",
+                        "--literal", "{LITERAL}",
+                        "--out", "{PATCHED}",
+                    ],
+                    Outputs = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["{PATCHED}"] = "'" + new string('b', 40) + "'",
+                    },
+                },
+            ],
+        };
+        var profile = new LaunchProfileBuilder().Build() with
+        {
+            Installer = installer,
+            RequiresInstallerProcessing = true,
+        };
+
+        var plan = await Describe(profile, "1.20.1", gameDir, assetsDir);
+
+        plan.Installer.Should().NotBeNull();
+        var processing = plan.Installer!;
+        processing.InstallerJarPath.Should().Be(Path.Combine(
+            gameDir, "libraries", "net", "minecraftforge", "forge",
+            "1.20.1-47.4.10", "forge-1.20.1-47.4.10-installer.jar"));
+        processing.WorkingDirectory.Should().Be(gameDir);
+        processing.PatchedClientPath.Should().Be(Path.Combine(
+            gameDir, "libraries", "net", "minecraftforge", "forge",
+            "1.20.1-47.4.10", "forge-1.20.1-47.4.10-client.jar"));
+        processing.MarkerPath.Should().Contain(Path.Combine(".relib", "installer"));
+        processing.DataFiles.Should().ContainSingle()
+            .Which.DestinationPath.Should().EndWith(Path.Combine("data", "client.lzma"));
+
+        var processor = processing.Processors.Should().ContainSingle().Subject;
+        processor.Name.Should().Be("net.minecraftforge:installertools:1.4.1");
+        processor.MainClass.Should().BeNull("the describe path must not download processor JARs");
+        processor.Classpath.Should().HaveCount(2);
+        processor.Classpath[0].Should().Be(processor.JarPath);
+        processor.Arguments.Should().Contain(gameDir);
+        processor.Arguments.Should().Contain("literal-value");
+        processor.Arguments.Should().Contain(processing.PatchedClientPath);
+        processor.Outputs.Should().ContainSingle()
+            .Which.Sha1.Should().Be(new string('b', 40));
     }
 
     private static async Task<InstallPlan> Describe(

@@ -110,7 +110,27 @@ internal sealed class InstallerProcessorExecutor
                 return false;
             }
 
-            return plan.PatchedPath is null || File.Exists(plan.PatchedPath);
+            if (plan.PatchedPath is { } patched && !File.Exists(patched))
+                return false;
+
+            // The marker only proves the processor chain ran. If a staging file or any declared
+            // processor output was deleted afterwards, launching would fail on the missing
+            // artifact, so the whole chain must run again.
+            foreach (var dataFile in plan.DataFiles)
+            {
+                if (!File.Exists(dataFile.DestinationPath))
+                    return false;
+            }
+
+            foreach (var processor in plan.Processors)
+            {
+                // No declared outputs means the marker is the only proof; OutputsMatch returns
+                // false for that case, so it must not invalidate the marker on its own.
+                if (processor.Outputs.Count > 0 && !InstallerProcessorPlanner.OutputsMatch(processor))
+                    return false;
+            }
+
+            return true;
         }
         catch (IOException)
         {

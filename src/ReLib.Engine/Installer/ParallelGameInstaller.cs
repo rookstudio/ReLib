@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Threading.Tasks.Dataflow;
 using Microsoft.Extensions.Logging;
@@ -12,6 +14,8 @@ using ReLib.Engine.Installer.UpdateTasks;
 /// Two-stage: checker (digest + file existence) → downloader (HTTP + verify + post-tasks).</summary>
 internal sealed class ParallelGameInstaller : IGameInstaller
 {
+    private const double MaxRetryDelayMilliseconds = 5_000;
+
     private readonly HttpClient _http;
     private readonly int _maxChecker;
     private readonly int _maxDownloader;
@@ -82,6 +86,8 @@ internal sealed class ParallelGameInstaller : IGameInstaller
         // DownloadRetryCount = 0 means "one attempt, no retries", not "zero attempts".
         var retries = Math.Max(1, options?.DownloadRetryCount ?? _maxRetries);
         var readTimeout = options?.DownloadReadTimeout ?? TimeSpan.FromSeconds(60);
+        var resumeDownloads = options?.ResumeDownloads ?? true;
+        var retryDelay = options?.RetryDelay ?? TimeSpan.FromMilliseconds(200);
 
         _logger?.LogInformation("Installing {FileCount} files (checker={Checkers}, downloader={Downloaders}, retries={Retries})",
             totalFiles, checker, downloader, retries);
@@ -109,12 +115,19 @@ internal sealed class ParallelGameInstaller : IGameInstaller
         foreach (var f in allFiles)
             fileProgress?.Report(new FileProgress(totalFiles, 0, f.Name));
 
+        // Declared at method scope: the using disposes (flushes) after the pipeline, even a
+        // faulted one. A cache that cannot be written is logged and ignored by Flush itself.
+        var cachePath = options?.VerificationCachePath;
+        using var cache = string.IsNullOrEmpty(cachePath)
+            ? null
+            : VerifiedFileCache.TryCreate(cachePath, _logger);
+
         var completedFiles = 0;
         var tracker = byteProgress == null ? null : new ByteProgressTracker(byteProgress);
 
         // Build pipeline: TransformBlock (checker) → ActionBlock (downloader)
         var checkBlock = new TransformBlock<GameFileEntry, (GameFileEntry, bool)>(
-            file => Task.FromResult((file, NeedUpdate(file))),
+            file => Task.FromResult((file, NeedUpdate(file, cache))),
             new ExecutionDataflowBlockOptions
             {
                 MaxDegreeOfParallelism = checker,
@@ -128,7 +141,9 @@ internal sealed class ParallelGameInstaller : IGameInstaller
                 var (file, needUpdate) = tuple;
 
                 if (needUpdate)
-                    await DownloadFileAsync(file, tracker, retries, readTimeout, ct).ConfigureAwait(false);
+                    await DownloadFileAsync(
+                        file, tracker, retries, readTimeout, resumeDownloads, retryDelay, cache, ct)
+                        .ConfigureAwait(false);
 
                 // Always run post-tasks (e.g. chmod even for cached files)
                 await RunPostTasksAsync(file, ct).ConfigureAwait(false);
@@ -217,7 +232,7 @@ internal sealed class ParallelGameInstaller : IGameInstaller
     private static string AlgorithmName(FileHashAlgorithm algorithm) =>
         algorithm == FileHashAlgorithm.Sha256 ? "SHA-256" : "SHA-1";
 
-    private static bool NeedUpdate(GameFileEntry file)
+    private static bool NeedUpdate(GameFileEntry file, VerifiedFileCache? cache)
     {
         if (string.IsNullOrWhiteSpace(file.Path))
             throw new InvalidOperationException(
@@ -229,20 +244,40 @@ internal sealed class ParallelGameInstaller : IGameInstaller
         if (file.IsAlwaysStale)
             return true;
 
+        var info = new FileInfo(file.Path);
+
         if (string.IsNullOrEmpty(file.Hash))
         {
             // No digest means the cache cannot be verified. The declared size is still a real
             // signal: a truncated or different file is stale and is repaired, instead of being
             // trusted forever just because its path exists.
-            return file.Size > 0 && new FileInfo(file.Path).Length != file.Size;
+            return file.Size > 0 && info.Length != file.Size;
         }
 
+        // Trust factors (path, digest, algorithm, exact size, last-write time) all still match:
+        // the file is the one that was verified last time, so it is not opened or re-hashed.
+        // Property reads live inside the try: the file can disappear between File.Exists and here,
+        // and a vanished file is simply stale (re-downloaded), not an install failure.
         try
         {
+            var size = info.Length;
+            var lastWriteUtc = info.LastWriteTimeUtc;
+            if (cache is not null
+                && cache.IsVerified(file.Path, file.Hash, file.HashAlgorithm, size, lastWriteUtc))
+            {
+                return false;
+            }
+
             using var stream = File.OpenRead(file.Path);
-            return !string.Equals(
-                ComputeDigest(stream, file.HashAlgorithm), file.Hash,
-                StringComparison.OrdinalIgnoreCase);
+            if (!string.Equals(
+                    ComputeDigest(stream, file.HashAlgorithm), file.Hash,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            cache?.MarkVerified(file.Path, file.Hash, file.HashAlgorithm, size, lastWriteUtc);
+            return false;
         }
         catch
         {
@@ -255,6 +290,9 @@ internal sealed class ParallelGameInstaller : IGameInstaller
         ByteProgressTracker? tracker,
         int maxRetries,
         TimeSpan readTimeout,
+        bool resumeDownloads,
+        TimeSpan retryDelay,
+        VerifiedFileCache? cache,
         CancellationToken ct)
     {
         var dir = Path.GetDirectoryName(file.Path);
@@ -264,6 +302,15 @@ internal sealed class ParallelGameInstaller : IGameInstaller
         var urls = new List<string>(1 + file.FallbackUrls.Count) { file.Url };
         urls.AddRange(file.FallbackUrls.Where(url => !string.IsNullOrWhiteSpace(url)));
         urls = urls.Distinct(StringComparer.Ordinal).ToList();
+
+        // A stable partial path (not a per-attempt GUID) so a failed attempt — or a whole process
+        // — resumes instead of starting over. The digest prefix keeps two different artifacts
+        // sharing one target from appending to each other's bytes.
+        var partialPath = file.Path + "." +
+            (string.IsNullOrEmpty(file.Hash)
+                ? ""
+                : file.Hash[..Math.Min(12, file.Hash.Length)].ToLowerInvariant()) +
+            ".relib-part";
 
         // One transfer owns this file across every retry. A failed attempt's bytes are reset
         // before the next attempt, so retries cannot inflate the aggregate (the old ThreadLocal
@@ -277,9 +324,18 @@ internal sealed class ParallelGameInstaller : IGameInstaller
             {
                 transfer?.ResetAttempt();
 
-                // A process-private temp name: two launchers installing the same shared library
-                // must not truncate each other's in-flight file before the atomic move.
-                var tempPath = file.Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                // How many bytes an earlier attempt left behind. A partial that already exceeds
+                // the declared size is not a resumable prefix: discard it and start from zero.
+                long resumeFrom = 0;
+                if (File.Exists(partialPath))
+                {
+                    var partialLength = new FileInfo(partialPath).Length;
+                    if (!resumeDownloads || (file.Size > 0 && partialLength > file.Size))
+                        TryDelete(partialPath);
+                    else
+                        resumeFrom = partialLength;
+                }
+
                 // One timer per attempt: it starts at the request, is reset before every read,
                 // and only fires after a full read timeout without a received byte. A separate
                 // total-transfer deadline would abort a large but healthy download.
@@ -293,10 +349,14 @@ internal sealed class ParallelGameInstaller : IGameInstaller
                     HttpResponseMessage? response = null;
                     try
                     {
+                        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                        if (resumeFrom > 0)
+                            request.Headers.Range = new RangeHeaderValue(resumeFrom, null);
+
                         if (readTimeout > TimeSpan.Zero)
                             attemptCts.CancelAfter(readTimeout);
-                        response = await _http.GetAsync(
-                            url, HttpCompletionOption.ResponseHeadersRead, attemptToken)
+                        response = await _http.SendAsync(
+                            request, HttpCompletionOption.ResponseHeadersRead, attemptToken)
                             .ConfigureAwait(false);
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -308,20 +368,64 @@ internal sealed class ParallelGameInstaller : IGameInstaller
 
                     using (response)
                     {
+                        // A partial the server cannot satisfy is unusable; the next attempt asks
+                        // for the whole body from zero.
+                        if (resumeFrom > 0 && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+                        {
+                            TryDelete(partialPath);
+                            throw new IOException(
+                                $"{file.Name}: the server refused to resume at byte {resumeFrom}; " +
+                                "restarting from zero");
+                        }
+
                         response.EnsureSuccessStatusCode();
+
+                        var append = false;
+                        if (resumeFrom > 0 && response.StatusCode == HttpStatusCode.PartialContent)
+                        {
+                            var contentRange = response.Content.Headers.ContentRange;
+                            if (contentRange?.From != resumeFrom)
+                            {
+                                TryDelete(partialPath);
+                                throw new IOException(
+                                    $"{file.Name}: the server answered with an unexpected " +
+                                    $"Content-Range ({contentRange}) for a resume at byte {resumeFrom}");
+                            }
+
+                            append = true;
+                        }
+                        else
+                        {
+                            // A full body (a 200 to a range request, or any non-range response)
+                            // replaces whatever the partial holds.
+                            resumeFrom = 0;
+                        }
 
                         var contentLength = response.Content.Headers.ContentLength ?? 0;
                         // The declared size is authoritative; Content-Length only fills the unknown-size case,
                         // because a proxy may report a compressed length while the body is decoded.
-                        transfer?.RegisterTotal(file.Size > 0 ? file.Size : contentLength);
+                        transfer?.RegisterTotal(file.Size > 0 ? file.Size : resumeFrom + contentLength);
 
                         var contentStream = await response.Content.ReadAsStreamAsync(attemptToken)
                             .ConfigureAwait(false);
                         await using (contentStream.ConfigureAwait(false))
                         {
-                            using var fileStream = File.Create(tempPath);
+                            // FileShare.None makes the partial exclusive: a second download of the
+                            // same target fails its write as an ordinary IOException and retries.
+                            using var fileStream = append
+                                ? new FileStream(
+                                    partialPath, FileMode.Append, FileAccess.Write, FileShare.None)
+                                : new FileStream(
+                                    partialPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                            if (append && fileStream.Length != resumeFrom)
+                            {
+                                throw new IOException(
+                                    $"{file.Name}: the partial file changed while resuming " +
+                                    $"(expected {resumeFrom} bytes, found {fileStream.Length})");
+                            }
+
                             var buffer = new byte[81920];
-                            long written = 0;
+                            long written = resumeFrom;
                             while (true)
                             {
                                 if (readTimeout > TimeSpan.Zero)
@@ -363,11 +467,11 @@ internal sealed class ParallelGameInstaller : IGameInstaller
                         // Integrity verification after download
                         if (!string.IsNullOrEmpty(file.Hash))
                         {
-                            using var verifyStream = File.OpenRead(tempPath);
+                            using var verifyStream = File.OpenRead(partialPath);
                             var hashString = ComputeDigest(verifyStream, file.HashAlgorithm);
                             if (!string.Equals(hashString, file.Hash, StringComparison.OrdinalIgnoreCase))
                             {
-                                File.Delete(tempPath);
+                                TryDelete(partialPath);
                                 if (attempt < maxRetries) continue;
                                 throw new InvalidDataException(
                                     $"{AlgorithmName(file.HashAlgorithm)} mismatch for {file.Name}: " +
@@ -377,8 +481,9 @@ internal sealed class ParallelGameInstaller : IGameInstaller
 
                         // Atomic rename — overwrite:true eliminates the TOCTOU race between
                         // a File.Exists check + File.Delete and the subsequent File.Move.
-                        File.Move(tempPath, file.Path, overwrite: true);
+                        File.Move(partialPath, file.Path, overwrite: true);
                         transfer?.Complete(new FileInfo(file.Path).Length);
+                        MarkVerified(cache, file);
                         completed = true;
                         return;
                     }
@@ -386,25 +491,56 @@ internal sealed class ParallelGameInstaller : IGameInstaller
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception ex) when (attempt < maxRetries)
                 {
-                    // Remove this attempt's partial bytes before retrying; otherwise a failed
-                    // download stays in the live aggregate and the progress bar never recovers.
+                    // Remove this attempt's partial bytes from the live aggregate before retrying;
+                    // otherwise a failed download stays there and the progress bar never recovers.
                     transfer?.ResetAttempt();
                     _logger?.LogWarning(ex, "Download attempt {Attempt}/{MaxRetries} failed for {FileName}: {ErrorMessage}",
                         attempt, maxRetries, file.Name, ex.Message);
-                }
-                finally
-                {
-                    try { if (File.Exists(tempPath)) File.Delete(tempPath); }
-                    catch (IOException) { /* best effort */ }
-                    catch (UnauthorizedAccessException) { /* best effort */ }
+
+                    // Linear backoff between retryable attempts, scaled by the attempt that failed
+                    // and capped so a large retry count cannot produce an absurd sleep. Zero
+                    // disables it, and the last attempt never reaches this block.
+                    if (retryDelay > TimeSpan.Zero)
+                    {
+                        var delayMilliseconds = Math.Min(
+                            retryDelay.TotalMilliseconds * attempt, MaxRetryDelayMilliseconds);
+                        await Task.Delay(
+                            TimeSpan.FromMilliseconds(delayMilliseconds), ct).ConfigureAwait(false);
+                    }
                 }
             }
         }
         finally
         {
             if (!completed)
+            {
                 transfer?.Abort();
+                // A resumed partial is kept for the next attempt/install; without resume it is
+                // an orphan and is removed here.
+                if (!resumeDownloads)
+                    TryDelete(partialPath);
+            }
         }
+    }
+
+    private static void MarkVerified(VerifiedFileCache? cache, GameFileEntry file)
+    {
+        if (cache is null || string.IsNullOrEmpty(file.Hash))
+            return;
+
+        var info = new FileInfo(file.Path);
+        cache.MarkVerified(file.Path, file.Hash, file.HashAlgorithm, info.Length, info.LastWriteTimeUtc);
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch (IOException) { /* best effort */ }
+        catch (UnauthorizedAccessException) { /* best effort */ }
     }
 
     /// <summary>Aggregates byte progress across parallel downloads without per-thread storage.

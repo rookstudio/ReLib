@@ -31,4 +31,22 @@ public sealed record InstallOptions
     /// on size alone. A launcher that treats integrity as a promise should set this so a source that
     /// silently drops its digests fails the install instead of weakening it.</summary>
     public bool RequireFileHashes { get; init; }
+
+    /// <summary>Path to the persisted verified-file cache (absolute, or relative to the process
+    /// working directory). When set, a file already on disk is trusted from the cache on a matching
+    /// digest, algorithm, size, and last-write time instead of being re-hashed on every install.
+    /// A digest is still required to record an entry. Null lets the <c>InstallService</c> pipeline
+    /// choose <c>&lt;gameDir&gt;/.relib/verified-files.json</c>; an empty string disables the cache
+    /// there, and a direct <c>ParallelGameInstaller</c> call with null is cacheless.</summary>
+    public string? VerificationCachePath { get; init; }
+
+    /// <summary>Resume an interrupted download from its partial file on the next attempt (and the
+    /// next install) using an HTTP range request. Default <see langword="true"/>. When disabled,
+    /// every attempt starts from zero and the partial file is deleted on failure.</summary>
+    public bool ResumeDownloads { get; init; } = true;
+
+    /// <summary>Delay applied between retryable download attempts, multiplied by the attempt number
+    /// that just failed. <see cref="TimeSpan.Zero"/> disables the delay. No delay is applied after
+    /// the last attempt or when the caller cancels. Default 200 ms.</summary>
+    public TimeSpan RetryDelay { get; init; } = TimeSpan.FromMilliseconds(200);
 }

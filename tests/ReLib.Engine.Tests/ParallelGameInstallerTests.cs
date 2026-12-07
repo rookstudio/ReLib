@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using FluentAssertions;
 using ReLib.Engine.Abstractions.Install;
@@ -612,6 +613,201 @@ public sealed class ParallelGameInstallerTests
             await installer.InstallAsync([MakeSha256File(dir, payload)]);
 
             handler.RequestCount.Should().Be(0);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    // ===== persisted verified-file cache =====
+
+    private sealed class FailIfCalledHandler : HttpMessageHandler
+    {
+        private int _requests;
+
+        public int RequestCount => Volatile.Read(ref _requests);
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _requests);
+            throw new HttpRequestException(
+                "The verified-file cache should have prevented this request.");
+        }
+    }
+
+    [Fact]
+    public async Task VerificationCache_TrustsAnUnchangedFileOnTheNextInstall()
+    {
+        var payload = new byte[4096];
+        var hash = Convert.ToHexStringLower(SHA1.HashData(payload));
+        var dir = Path.Combine(Path.GetTempPath(), "reinstaller-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var cachePath = Path.Combine(dir, ".relib", "verified-files.json");
+        var file = MakeFile(dir, hash, payload, 0);
+
+        try
+        {
+            using (var http = new HttpClient(new TrackingHandler(payload, TimeSpan.Zero)))
+            {
+                var installer = new ParallelGameInstaller(http);
+                await installer.InstallAsync(
+                    [file], new InstallOptions { VerificationCachePath = cachePath });
+            }
+
+            File.Exists(cachePath).Should().BeTrue();
+            File.ReadAllText(cachePath).Should().Contain(hash);
+
+            // Same length and last-write time, different bytes: only the cache can still trust
+            // the file. An installer that re-hashed it would see the mismatch and request a
+            // repair, and the second handler fails any request outright.
+            var lastWriteUtc = File.GetLastWriteTimeUtc(file.Path);
+            await File.WriteAllBytesAsync(file.Path, new byte[payload.Length]);
+            File.SetLastWriteTimeUtc(file.Path, lastWriteUtc);
+
+            using var handler = new FailIfCalledHandler();
+            using var cachedHttp = new HttpClient(handler);
+            var cachedInstaller = new ParallelGameInstaller(cachedHttp);
+            await cachedInstaller.InstallAsync(
+                [file], new InstallOptions { VerificationCachePath = cachePath });
+
+            handler.RequestCount.Should().Be(0);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    // ===== resumable downloads =====
+
+    private sealed class TruncatedThenRangeHandler : HttpMessageHandler
+    {
+        private readonly byte[] _payload;
+        private readonly int _firstChunkLength;
+        private readonly List<string?> _ranges = [];
+        private int _requests;
+
+        public TruncatedThenRangeHandler(byte[] payload, int firstChunkLength)
+        {
+            _payload = payload;
+            _firstChunkLength = firstChunkLength;
+        }
+
+        public int RequestCount => Volatile.Read(ref _requests);
+
+        public IReadOnlyList<string?> Ranges
+        {
+            get { lock (_ranges) return _ranges.ToArray(); }
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var attempt = Interlocked.Increment(ref _requests);
+            lock (_ranges)
+                _ranges.Add(request.Headers.Range?.ToString());
+
+            if (attempt == 1)
+            {
+                // A truncated body: the declared size no longer matches, so the attempt fails
+                // and its bytes stay in the partial file for a range resume.
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(_payload[.._firstChunkLength]),
+                });
+            }
+
+            var from = (int)(request.Headers.Range?.Ranges.Single().From ?? 0);
+            var rest = _payload[from..];
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent(rest),
+            };
+            response.Content.Headers.ContentRange =
+                new ContentRangeHeaderValue(from, _payload.Length - 1, _payload.Length);
+            return Task.FromResult(response);
+        }
+    }
+
+    [Fact]
+    public async Task InterruptedDownload_ResumesFromThePartialWithARangeRequest()
+    {
+        var payload = new byte[8192];
+        var hash = Convert.ToHexStringLower(SHA1.HashData(payload));
+        var cut = payload.Length / 2;
+        var dir = Path.Combine(Path.GetTempPath(), "reinstaller-test-" + Guid.NewGuid().ToString("N"));
+        using var handler = new TruncatedThenRangeHandler(payload, cut);
+        using var http = new HttpClient(handler);
+        var installer = new ParallelGameInstaller(http);
+        var file = new GameFileEntry
+        {
+            Name = "resume.bin",
+            Path = Path.Combine(dir, "resume.bin"),
+            Url = "http://localhost/resume.bin",
+            Size = payload.Length,
+            Hash = hash,
+        };
+
+        try
+        {
+            await installer.InstallAsync(
+                [file],
+                new InstallOptions { DownloadRetryCount = 2, RetryDelay = TimeSpan.Zero });
+
+            handler.RequestCount.Should().Be(2);
+            handler.Ranges.Should().HaveCount(2);
+            handler.Ranges[0].Should().BeNull("the first attempt starts from zero");
+            handler.Ranges[1].Should().Be($"bytes={cut}-");
+            (await File.ReadAllBytesAsync(file.Path)).Should().Equal(payload);
+            Directory.GetFiles(dir, "*.relib-part", SearchOption.AllDirectories)
+                .Should().BeEmpty("the atomic move consumes the partial file");
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ResumeDownloadsDisabled_RestartsFromZeroAndDropsThePartial()
+    {
+        var payload = new byte[8192];
+        var hash = Convert.ToHexStringLower(SHA1.HashData(payload));
+        var cut = payload.Length / 2;
+        var dir = Path.Combine(Path.GetTempPath(), "reinstaller-test-" + Guid.NewGuid().ToString("N"));
+        using var handler = new TruncatedThenRangeHandler(payload, cut);
+        using var http = new HttpClient(handler);
+        var installer = new ParallelGameInstaller(http);
+        var file = new GameFileEntry
+        {
+            Name = "no-resume.bin",
+            Path = Path.Combine(dir, "no-resume.bin"),
+            Url = "http://localhost/no-resume.bin",
+            Size = payload.Length,
+            Hash = hash,
+        };
+
+        try
+        {
+            await installer.InstallAsync(
+                [file],
+                new InstallOptions
+                {
+                    DownloadRetryCount = 2,
+                    ResumeDownloads = false,
+                    RetryDelay = TimeSpan.Zero,
+                });
+
+            handler.Ranges.Should().OnlyContain(range => range == null,
+                "a disabled resume re-requests the whole body instead of a range");
+            (await File.ReadAllBytesAsync(file.Path)).Should().Equal(payload);
+            Directory.GetFiles(dir, "*.relib-part", SearchOption.AllDirectories)
+                .Should().BeEmpty("the atomic move consumes the partial file");
         }
         finally
         {

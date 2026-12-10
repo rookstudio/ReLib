@@ -138,7 +138,7 @@ Copying is not:
   does not guess at CDN URLs to work around it.
 
 By opening a pull request you confirm the code is yours to contribute under the
-[MIT license](LICENSE).
+[Apache-2.0 license](LICENSE).
 
 ## Reporting problems
 

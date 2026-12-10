@@ -2,7 +2,7 @@
 
 [![NuGet](https://img.shields.io/nuget/v/ReLib.Meta.Sources.MetaLauncher.svg)](https://www.nuget.org/packages/ReLib.Meta.Sources.MetaLauncher)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/ReLib.Meta.Sources.MetaLauncher.svg)](https://www.nuget.org/packages/ReLib.Meta.Sources.MetaLauncher)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/rookstudio/ReLib/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/rookstudio/ReLib/blob/main/LICENSE)
 
 Metadata sources for ReLib: the **meta-launcher** source (MultiMC-lineage meta-repository, ElyPrism fork of PrismLauncher's meta-launcher, covering vanilla + all mod loaders) and the **Upstream** source (Mojang piston-meta + Fabric/Quilt/Forge/NeoForge/LiteLoader loader APIs).
 
@@ -34,7 +34,7 @@ See [CONTRIBUTING](https://github.com/rookstudio/ReLib/blob/main/CONTRIBUTING.md
 
 ## License
 
-[MIT](https://github.com/rookstudio/ReLib/blob/main/LICENSE) © Hoxiee
+[Apache-2.0](https://github.com/rookstudio/ReLib/blob/main/LICENSE) © Hoxiee
 
 ## Legal
 

@@ -127,7 +127,7 @@ Release notes are auto-generated from PRs and mirrored here.
 
 ### Added
 
-- OSS foundation: `LICENSE` (MIT), `README`, and `CONTRIBUTING` (build, test, API-freeze and
+- OSS foundation: `LICENSE`, `README`, and `CONTRIBUTING` (build, test, API-freeze and
   contribution-provenance rules).
 - CI (`build` + `test` + `format` gate) and tag-gated NuGet release workflow with GitHub Releases.
 - NuGet package metadata (readme, license expression, repository URL) on all packable projects.

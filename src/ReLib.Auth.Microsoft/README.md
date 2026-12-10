@@ -2,7 +2,7 @@
 
 [![NuGet](https://img.shields.io/nuget/v/ReLib.Auth.Microsoft.svg)](https://www.nuget.org/packages/ReLib.Auth.Microsoft)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/ReLib.Auth.Microsoft.svg)](https://www.nuget.org/packages/ReLib.Auth.Microsoft)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/rookstudio/ReLib/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/rookstudio/ReLib/blob/main/LICENSE)
 
 Microsoft account authentication (OAuth 2.0 device-code flow) for Minecraft Java Edition.
 
@@ -41,7 +41,7 @@ See [CONTRIBUTING](https://github.com/rookstudio/ReLib/blob/main/CONTRIBUTING.md
 
 ## License
 
-[MIT](https://github.com/rookstudio/ReLib/blob/main/LICENSE) © Hoxiee
+[Apache-2.0](https://github.com/rookstudio/ReLib/blob/main/LICENSE) © Hoxiee
 
 ## Legal
 

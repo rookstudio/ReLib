@@ -35,6 +35,19 @@ public class GameFileExtractorLibrariesTests
     // ===== Native-only entries (CRITICAL: no natives at all for 1.6-1.12.2) =====
 
     [Fact]
+    public void LocalLibrary_IsNeverDescribedAsADownload()
+    {
+        var library = new LibraryEntry
+        {
+            Name = "com.rook.local:patch:sha256-test",
+            LocalPath = "/instances/demo/patches/patch.jar",
+        };
+
+        GameFileExtractor.ExtractLibrarySet([library], Paths).Should().BeEmpty(
+            "the jar is already on disk at its local path; a download would name an unpublished URL");
+    }
+
+    [Fact]
     public void NativeOnlyLibrary_WithNoMainArtifact_StillEmitsItsClassifierDownload()
     {
         // The real org.lwjgl.lwjgl:lwjgl-platform shape: downloads.classifiers only, no

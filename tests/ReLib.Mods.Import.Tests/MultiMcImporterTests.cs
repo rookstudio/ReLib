@@ -33,7 +33,9 @@ public class MultiMcImporterTests
         inspection.Name.Should().Be("My Pack");
         inspection.VersionId.Should().Be("1");
         inspection.Roots.Select(root => (root.Uid, root.Version)).Should().Equal(
-            ("net.minecraft", "1.20.1"), ("net.fabricmc.fabric-loader", "0.15.11"));
+            ("net.minecraft", "1.20.1"),
+            ("org.lwjgl3", "3.3.1"),
+            ("net.fabricmc.fabric-loader", "0.15.11"));
         inspection.Files.Should().BeEmpty("a Prism instance declares no remote downloads");
         inspection.Overrides.Select(item => item.Path)
             .Should().BeEquivalentTo("mods/sodium.jar", "config/sodium.properties");

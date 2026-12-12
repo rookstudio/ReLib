@@ -324,6 +324,11 @@ internal sealed class GameFileExtractor : IGameFileExtractor
 
         foreach (var library in libraries)
         {
+            // A local entry is already on disk and is placed on the classpath by its own path.
+            // Describing it as a download would name a URL that does not exist.
+            if (library.LocalPath is not null)
+                continue;
+
             // Some legacy artifacts (LWJGL 2.x jinput-platform, lwjgl-platform) exist only
             // as classifier-specific native JARs — the main JAR artifact itself was never
             // published. Those entries carry a Natives spec but no download URL, and
@@ -923,6 +928,8 @@ internal sealed class GameFileExtractor : IGameFileExtractor
         digest = null;
         algorithm = FileHashAlgorithm.Sha1;
         excludes = library.ExtractExcludes;
+        if (library.LocalPath is not null)
+            return false;
 
         if (library.Natives is { Natives.Count: > 0 })
         {

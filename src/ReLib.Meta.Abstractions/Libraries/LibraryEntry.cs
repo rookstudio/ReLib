@@ -42,6 +42,12 @@ public sealed record LibraryEntry
     /// instead of deriving them from the Maven coordinate or the main artifact URL.</summary>
     public IReadOnlyDictionary<string, ClassifierEntry>? Classifiers { get; init; }
 
+    /// <summary>An absolute path to a jar already on this machine, for a component the metadata
+    /// source does not publish. Such an entry is placed on the launch classpath by exactly this
+    /// path, is never described as a download, and is never treated as a native payload. The
+    /// caller owns the file's existence and confinement; the engine only consumes it.</summary>
+    public string? LocalPath { get; init; }
+
     // Factory methods
 
     /// <summary>Type A: direct artifact URL with optional hash verification.

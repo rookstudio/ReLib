@@ -51,6 +51,34 @@ public class VanillaTierStrategyTests
         };
 
     [Fact]
+    public void Assemble_LocalLibraryUsesItsExactPath()
+    {
+        var profile = new LaunchProfile
+        {
+            MainClass = "net.minecraft.client.main.Main",
+            Tier = LaunchTier.Vanilla,
+            JvmArguments = [],
+            GameArguments = [],
+            Libraries =
+            [
+                new LibraryEntry
+                {
+                    Name = "com.rook.local:patch:sha256-test",
+                    LocalPath = "/instances/demo/patches/patch.jar",
+                },
+            ],
+            ModuleLibraries = [],
+            Traits = new HashSet<string>(),
+        };
+
+        var invocation = new VanillaTierStrategy().Assemble(
+            profile, Context("/games/libraries"), [], []);
+
+        invocation.Classpath.Should().Contain("/instances/demo/patches/patch.jar");
+        invocation.Classpath.Should().NotContain("com/rook/local");
+    }
+
+    [Fact]
     public void Assemble_StandaloneNativeClassifiers_StayOffClasspath()
     {
         var profile = new LaunchProfile

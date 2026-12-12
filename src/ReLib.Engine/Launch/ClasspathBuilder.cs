@@ -23,7 +23,9 @@ internal static class ClasspathBuilder
 
         var libPaths = profile.Libraries
             .Where(l => !LibraryPathResolver.IsNativeOnly(l))
-            .Select(l => LibraryPathResolver.ResolveLocalPath(l, libDir));
+            .Select(l => l.LocalPath is { } local
+                ? Path.GetFullPath(local)
+                : LibraryPathResolver.ResolveLocalPath(l, libDir));
 
         return context.GamePaths.ClientJarPath != null
             ? string.Join(Path.PathSeparator, libPaths.Append(context.GamePaths.ClientJarPath))

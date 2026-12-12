@@ -158,6 +158,7 @@ namespace ReLib.Meta.Abstractions.Libraries
         public System.Collections.Generic.IReadOnlyDictionary<string, ReLib.Meta.Abstractions.Libraries.ClassifierEntry>? Classifiers { get; init; }
         public System.Collections.Generic.IReadOnlyList<string> ExtractExcludes { get; init; }
         public System.Collections.Generic.IReadOnlyList<string>? FallbackBaseUrls { get; init; }
+        public string? LocalPath { get; init; }
         public string? MavenBaseUrl { get; init; }
         public required string Name { get; init; }
         public ReLib.Meta.Abstractions.Libraries.NativeLibrarySpec? Natives { get; init; }

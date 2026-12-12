@@ -38,16 +38,14 @@ public sealed class MultiMcImporter : IModpackImporter
     private const int MaxCompressionRatio = 1_000;
     private const string MinecraftUid = "net.minecraft";
 
-    // Prism's component uids for the game and the loaders this ecosystem installs. Every other
-    // uid (org.lwjgl3, net.fabricmc.intermediary, org.quiltmc.hashed, …) is an auto-managed
-    // dependency the engine derives from a loader root, so it is not pinned here.
-    private static readonly IReadOnlySet<string> LoaderUids = new HashSet<string>(StringComparer.Ordinal)
+    // The mapping components a loader derives from the game and itself. They are not roots: the
+    // loader regenerates them, and pinning an old mapping from another machine would shadow the
+    // one this install produces. Every other extra uid (org.lwjgl3, a jar patch, …) is a real pin
+    // and travels as a root, so the consuming launcher can honour or refuse it explicitly.
+    private static readonly IReadOnlySet<string> DerivedUids = new HashSet<string>(StringComparer.Ordinal)
     {
-        "net.fabricmc.fabric-loader",
-        "org.quiltmc.quilt-loader",
-        "net.minecraftforge",
-        "net.neoforged",
-        "com.mumfrey.liteloader",
+        "net.fabricmc.intermediary",
+        "org.quiltmc.hashed",
     };
 
     // The two spellings Prism and MultiMC have used for the instance's game directory inside an
@@ -202,10 +200,10 @@ public sealed class MultiMcImporter : IModpackImporter
                     : component.Version;
                 continue;
             }
-            if (!LoaderUids.Contains(component.Uid))
+            if (DerivedUids.Contains(component.Uid))
                 continue;
             if (string.IsNullOrWhiteSpace(component.Version))
-                throw Invalid(packPath, $"Loader component '{component.Uid}' has no version.");
+                throw Invalid(packPath, $"Component '{component.Uid}' has no version.");
             roots.Add(new ModpackComponentRoot
             {
                 Uid = component.Uid,
